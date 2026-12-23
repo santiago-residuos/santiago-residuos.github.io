@@ -1,0 +1,54 @@
+// Liga o sistema ao banco próprio quando ele roda fora do claude.ai.
+// O acesso vem no link (#chave-...), fica guardado no aparelho e some da barra de endereço.
+if (!self.claude?.use && self.BANCO?.url) {
+  const m = location.hash.match(/^#chave-([a-f0-9]{32})$/); let chave = m?.[1] || '';
+  try { if (chave) localStorage.setItem('pneus-chave', chave); else chave = localStorage.getItem('pneus-chave') || ''; } catch {}
+  if (m) history.replaceState(null, '', location.pathname);
+  const falha = (code, message = code) => Object.assign(new Error(message), { code });
+  async function rpc(f, corpo) {
+    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), /foto|ver_lav/.test(f) ? 60000 : 15000);
+    try { r = await fetch(`${BANCO.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: BANCO.chavePublica }, body: JSON.stringify({ chave, ...corpo }) }); if (!r.ok) throw 0; r = await r.json(); }
+    catch { throw falha('unavailable'); } finally { clearTimeout(t); }
+    if (r.erro) throw Object.assign(falha({ chave: 'sem_acesso', descarte: 'descarte' }[r.erro] || 'invalid_argument'), { r });
+    return r;
+  }
+  const D = { veiculos: new Map(), pneus: new Map(), config: new Map() }, ouv = []; let desde = null, papel = '', pend = 0;
+  const foto = (id, d) => ({ id, exists: d != null, data: () => d, metadata: { fromCache: false } });
+  const avisa = c => ouv.filter(o => o.c === c).forEach(o => o.f(o.id ? foto(o.id, D[c].get(o.id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } }));
+  async function puxar() {
+    const ini = pend, r = await rpc('ler', { desde }); papel = r.papel;
+    if (pend || ini) return; // não sobrepõe o que está sendo gravado agora
+    desde = r.agora; const mud = new Set();
+    for (const { c, id, d } of r.docs) { if (JSON.stringify(D[c].get(id)) === JSON.stringify(d ?? undefined)) continue; d ? D[c].set(id, d) : D[c].delete(id); mud.add(c); }
+    mud.forEach(avisa);
+  }
+  // lavagens: tabelas próprias; se o banco ainda não tem o módulo, o resto do sistema segue igual
+  const lavs = new Map(); let lDesde = null, lOuve = null, lErro = 0;
+  const lPoe = l => { const a = lavs.get(l.id); if (a && Date.parse(a.alterado) > Date.parse(l.alterado)) return 0; if (a && a.alterado === l.alterado) return 0; lavs.set(l.id, l); return 1; };
+  async function lPuxa() { let r; try { r = await rpc('ler_lavagens', { desde: lDesde }); lErro = 0; } catch { lErro = 1; return; } lDesde = r.agora; if (r.itens.filter(lPoe).length) lOuve?.(lavs); }
+  const lavagens = {
+    ouvir: f => { lOuve = f; f(lavs); }, puxar: () => Promise.all([puxar(), lPuxa()]).catch(() => {}), get erro() { return lErro; },
+    gravar: async (id, acao, dados, usuario) => { const { item } = await rpc('gravar_lavagem', { id, acao, dados, usuario }); lPoe(item); return item; },
+    foto: async (lavagem, etapa, imagem, origem, usuario) => { const { item } = await rpc('foto_lavagem', { lavagem, etapa, imagem, origem, usuario }); lPoe(item); return item; },
+    ver: id => rpc('ver_lavagem', { id }),
+  };
+  async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
+  const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
+  const db = {
+    get papel() { return papel; }, lavagens,
+    guardarFoto: (id, pneu, imagem) => rpc('guardar_foto', { id, pneu, imagem }),
+    verFoto: async id => (await rpc('ver_foto', { id })).imagem,
+    doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
+    collection: c => ({ onSnapshot: f => ouvir(c, null, f) }),
+  };
+  async function abrir() {
+    if (!chave) return { semAcesso: true };
+    for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
+    await lPuxa();
+    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); } };
+    setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
+    return db;
+  }
+  let aberto;
+  self.claude = { use: async n => n === 'db' ? aberto ??= abrir() : n === 'downloads' ? { save: async ({ filename, data }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } } : null };
+}
