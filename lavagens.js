@@ -252,5 +252,5 @@ function moduloLavagens({ $, main, dlg, esc, ic, btn, tag, bis, inp, val, abrir,
     const v = veics()[2], c = new Date(Date.now() - 30 * 36e5); if (v) L.set('ex-aberta', { id: 'ex-aberta', veiculo: v.id, frota: v.frota, placa: v.placa, tipo_veiculo: v.tipo, marca: v.marca, modelo: v.modelo, unidade: v.unid, situacao: 'aberta', data: iso(c), inicio: '08:20', criado_em: c.toISOString(), criado_por: P[0], criado_papel: 'inspetor', foto_antes: c.toISOString(), aud: [] });
     return L;
   }
-  return { tela, acoes, formularios, cartaoVeiculo, exemplo, nAbertas: () => abertas().length };
+  return { tela, acoes, formularios, cartaoVeiculo, exemplo, nAbertas: () => abertas().length, rel: { quem, pedeQuem, jspdf, cabPdf, rodape, tabPdf, lt, baixaArq } };
 }

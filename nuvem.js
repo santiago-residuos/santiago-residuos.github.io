@@ -6,7 +6,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   if (m) history.replaceState(null, '', location.pathname);
   const falha = (code, message = code) => Object.assign(new Error(message), { code });
   async function rpc(f, corpo) {
-    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), /foto|ver_lav/.test(f) ? 60000 : 15000);
+    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), /foto|ver_|anexar/.test(f) ? 60000 : 15000);
     try { r = await fetch(`${BANCO.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: BANCO.chavePublica }, body: JSON.stringify({ chave, ...corpo }) }); if (!r.ok) throw 0; r = await r.json(); }
     catch { throw falha('unavailable'); } finally { clearTimeout(t); }
     if (r.erro) throw Object.assign(falha({ chave: 'sem_acesso', descarte: 'descarte' }[r.erro] || 'invalid_argument'), { r });
@@ -32,10 +32,23 @@ if (!self.claude?.use && self.BANCO?.url) {
     foto: async (lavagem, etapa, imagem, origem, usuario) => { const { item } = await rpc('foto_lavagem', { lavagem, etapa, imagem, origem, usuario }); lPoe(item); return item; },
     ver: id => rpc('ver_lavagem', { id }),
   };
+  // equipamentos de medição: mesmo esquema das lavagens
+  const eqs = { q: new Map(), ev: new Map() }; let eDesde = null, eOuve = null, eErro = 0;
+  const ePoe = (m, x) => { const a = m.get(x.id); if (a && Date.parse(a.alterado) >= Date.parse(x.alterado)) return 0; m.set(x.id, x); return 1; };
+  async function ePuxa() { let r; try { r = await rpc('ler_equipamentos', { desde: eDesde }); } catch { if (!eErro) { eErro = 1; eOuve?.(eqs); } return; } const v = eErro; eErro = 0; eDesde = r.agora; if (r.itens.filter(x => ePoe(eqs.q, x)).length + r.eventos.filter(x => ePoe(eqs.ev, x)).length || v) eOuve?.(eqs); }
+  const eEv = async (f, c) => { const { item } = await rpc(f, c); ePoe(eqs.ev, item); return item; };
+  const equip = {
+    ouvir: f => { eOuve = f; f(eqs); }, get erro() { return eErro; },
+    gravar: async (id, dados, usuario) => { const { item } = await rpc('gravar_equipamento', { id, dados, usuario }); ePoe(eqs.q, item); return item; },
+    registrar: (id, equipamento, evento, data, dados, usuario) => eEv('registrar_equipamento', { id, equipamento, evento, data, dados, usuario }),
+    anular: (id, motivo, usuario) => eEv('anular_equipamento', { id, motivo, usuario }),
+    anexar: (evento, nome, arquivo, usuario) => eEv('anexar_equipamento', { evento, nome, arquivo, usuario }),
+    anexo: n => rpc('ver_anexo_equipamento', { n }), auditoria: id => rpc('auditoria_equipamento', { id }),
+  };
   async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
   const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
   const db = {
-    get papel() { return papel; }, lavagens,
+    get papel() { return papel; }, lavagens, equip,
     guardarFoto: (id, pneu, imagem) => rpc('guardar_foto', { id, pneu, imagem }),
     verFoto: async id => (await rpc('ver_foto', { id })).imagem,
     doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
@@ -44,8 +57,8 @@ if (!self.claude?.use && self.BANCO?.url) {
   async function abrir() {
     if (!chave) return { semAcesso: true };
     for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
-    await lPuxa();
-    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); } };
+    await Promise.all([lPuxa(), ePuxa()]);
+    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); } };
     setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
     return db;
   }
