@@ -54,6 +54,7 @@ Modelado a partir da planilha CONTROLE DE ESTOQUE. O PostgreSQL foi escolhido po
 - Situação, como na planilha: saldo abaixo do mínimo é `Abaixo` (Crítico); até 1,3 vez o mínimo é `Limite` (Atenção); acima disso é `OK` (Normal).
 - Tempo real: cada gravação publica um aviso vazio no canal `estoque` do Supabase Realtime, e as telas abertas buscam o que mudou. Sem o canal, a leitura continua a cada 12 segundos.
 - A importação aceita a planilha original e a exportada pelo sistema, é tudo ou nada e pula linhas que já entraram.
+- **Centro de custo** (`est_centros`): obrigatório em produto novo. `est_categorias` guarda o centro padrão de cada categoria, e `centro_categorias` aplica aos produtos dela. O movimento guarda o centro do dia; na saída dá para escolher outro. Lançamento antigo, sem centro, entra no relatório pelo cadastro atual do produto.
 - **EPI:** produto cuja categoria começa com "EPI" só sai para um colaborador identificado (`est_colaboradores`), com motivo. A saída guarda o CA e a periodicidade do dia e gera o comprovante em PDF para assinatura. A próxima troca é a data da entrega mais a periodicidade do produto (`est_produtos.troca`, em dias). O cadastro da pessoa tem admissão, riscos, treinamento e tamanhos. O estorno da entrega fica na própria tela de EPI. `est_epi_baixas` tira do controle o EPI devolvido ou substituído.
 - O inspetor consulta itens e saldos, sem custos nem movimentos.
 
