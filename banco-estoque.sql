@@ -91,6 +91,8 @@ create table if not exists pneus.est_colaboradores (
 );
 create unique index if not exists est_colaboradores_unico on pneus.est_colaboradores (pneus.est_chave(nome), coalesce(lower(matricula), ''));
 create unique index if not exists est_colaboradores_matricula on pneus.est_colaboradores (lower(matricula)) where matricula is not null;
+alter table pneus.est_colaboradores add column if not exists admissao date, add column if not exists treino date, add column if not exists instrutor text, add column if not exists riscos text, -- treino: orientação e treinamento sobre o uso do EPI
+  add column if not exists tam_calcado text, add column if not exists tam_luva text, add column if not exists tam_roupa text, add column if not exists obs text;
 create index if not exists est_colaboradores_setor on pneus.est_colaboradores (setor);
 alter table pneus.est_produtos add column if not exists ca text, add column if not exists troca int check (troca between 1 and 3650);
 -- ca e troca do movimento guardam o que valia no dia da entrega, como saiu no comprovante
@@ -307,7 +309,7 @@ language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_variable
 declare
   p text := pneus.papel_de(chave); quem text := pneus.est_quem(usuario); ini timestamptz := clock_timestamp(); i jsonb; a jsonb; n jsonb; k text; nome text; x jsonb; c text; m text; det text;
-  campos text[] := case tabela when 'produtos' then array['codigo', 'nome', 'unidade', 'categoria', 'endereco', 'ca'] when 'colaboradores' then array['nome', 'matricula', 'funcao', 'setor'] when 'fornecedores' then array['empresa', 'codigo', 'email', 'endereco', 'fone'] when 'clientes' then array['setor', 'codigo', 'responsavel', 'endereco', 'fone'] when 'locais' then array['local', 'responsavel'] end;
+  campos text[] := case tabela when 'produtos' then array['codigo', 'nome', 'unidade', 'categoria', 'endereco', 'ca'] when 'colaboradores' then array['nome', 'matricula', 'funcao', 'setor', 'admissao', 'treino', 'instrutor', 'riscos', 'tam_calcado', 'tam_luva', 'tam_roupa', 'obs'] when 'fornecedores' then array['empresa', 'codigo', 'email', 'endereco', 'fone'] when 'clientes' then array['setor', 'codigo', 'responsavel', 'endereco', 'fone'] when 'locais' then array['local', 'responsavel'] end;
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
@@ -334,6 +336,7 @@ begin
         if a is not null and not (n->>'ativo')::boolean and (a->>'saldo')::numeric > 0 then raise exception 'com_saldo' using errcode = 'P0001'; end if;
       end if;
       if tabela = 'colaboradores' and n->>'setor' is not null and not exists (select from pneus.est_clientes z where z.id = n->>'setor') then raise exception 'cliente' using errcode = 'P0001'; end if;
+      if tabela = 'colaboradores' and exists (select from unnest(array['admissao', 'treino']) z where n->>z is not null and coalesce(pneus.est_data(n->>z), 'infinity'::date) > pneus.est_hoje()) then raise exception 'data' using errcode = 'P0001'; end if;
       nome := n->>(case tabela when 'produtos' then 'nome' else campos[1] end); if length(coalesce(nome, '')) < 2 then raise exception 'nome' using errcode = 'P0001'; end if;
       if n = a then continue; end if;
       begin
@@ -341,8 +344,10 @@ begin
           insert into pneus.est_produtos (id, codigo, nome, unidade, minimo, categoria, endereco, ca, troca, ativo, criado_por) values (k, n->>'codigo', nome, n->>'unidade', (n->>'minimo')::numeric, n->>'categoria', n->>'endereco', n->>'ca', (n->>'troca')::int, (n->>'ativo')::boolean, quem)
           on conflict (id) do update set codigo = excluded.codigo, nome = excluded.nome, unidade = excluded.unidade, minimo = excluded.minimo, categoria = excluded.categoria, endereco = excluded.endereco, ca = excluded.ca, troca = excluded.troca, ativo = excluded.ativo, alterado = clock_timestamp();
         elsif tabela = 'colaboradores' then
-          insert into pneus.est_colaboradores (id, nome, matricula, funcao, setor, ativo) values (k, nome, n->>'matricula', n->>'funcao', n->>'setor', (n->>'ativo')::boolean)
-          on conflict (id) do update set nome = excluded.nome, matricula = excluded.matricula, funcao = excluded.funcao, setor = excluded.setor, ativo = excluded.ativo, alterado = clock_timestamp();
+          insert into pneus.est_colaboradores (id, nome, matricula, funcao, setor, admissao, treino, instrutor, riscos, tam_calcado, tam_luva, tam_roupa, obs, ativo)
+          values (k, nome, n->>'matricula', n->>'funcao', n->>'setor', (n->>'admissao')::date, (n->>'treino')::date, n->>'instrutor', n->>'riscos', n->>'tam_calcado', n->>'tam_luva', n->>'tam_roupa', n->>'obs', (n->>'ativo')::boolean)
+          on conflict (id) do update set nome = excluded.nome, matricula = excluded.matricula, funcao = excluded.funcao, setor = excluded.setor, admissao = excluded.admissao, treino = excluded.treino, instrutor = excluded.instrutor, riscos = excluded.riscos,
+            tam_calcado = excluded.tam_calcado, tam_luva = excluded.tam_luva, tam_roupa = excluded.tam_roupa, obs = excluded.obs, ativo = excluded.ativo, alterado = clock_timestamp();
         elsif tabela = 'fornecedores' then
           insert into pneus.est_fornecedores (id, empresa, codigo, email, endereco, fone, ativo) values (k, nome, n->>'codigo', n->>'email', n->>'endereco', n->>'fone', (n->>'ativo')::boolean)
           on conflict (id) do update set empresa = excluded.empresa, codigo = excluded.codigo, email = excluded.email, endereco = excluded.endereco, fone = excluded.fone, ativo = excluded.ativo, alterado = clock_timestamp();
