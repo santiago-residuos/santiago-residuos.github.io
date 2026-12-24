@@ -11,15 +11,16 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `lavagens.js`: controle de lavagens (telas, painel e relatórios)
 - `equipamentos.js`: controle de manômetros, torquímetros, compressores e cronotacógrafos
 - `escala.js`: escala de trabalho 5x2 (calendário, colaboradores, ajustes, Excel e PDF)
+- `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
-- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`: banco de dados próprio e acesso por link
+- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`: banco de dados próprio e acesso por link
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql` e `banco-escala.sql` no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql` e `banco-estoque.sql` no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
 4. Abra uma vez em cada aparelho: `https://SEU-SITE/#chave-CHAVE`.
@@ -31,7 +32,29 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - **Lavagens:** `pneus.lavagens`, `pneus.lavagem_fotos` e `pneus.lavagem_auditoria`. O banco só conclui com as duas fotos, KM, horímetro e responsáveis. O inspetor lança e conclui; só o gestor corrige ou exclui, com histórico. Nada é apagado de fato.
 - **Equipamentos de medição:** `pneus.equipamentos`, `pneus.equip_eventos`, `pneus.equip_anexos` e `pneus.equip_auditoria`. O gestor cadastra e lança calibrações, exames e certificados; o inspetor lança conferências, ocorrências e apertos e não vê custos. Registro errado é anulado com motivo, nunca apagado.
 - **Escala de trabalho:** `pneus.colaboradores`, `pneus.escala_ajustes` e `pneus.escala_auditoria`. A programação importada fica em `colaboradores.base` e nunca é alterada; mudanças entram como ajuste, com autor e justificativa. Fora dos anos importados, a folga é calculada pelo rodízio. O inspetor só consulta e não vê motivos de ausência.
+- **Estoque:** ver a seção abaixo.
 - As versões anteriores de cada registro ficam em `pneus.historico`.
+
+### Estoque
+
+Modelado a partir da planilha CONTROLE DE ESTOQUE. O PostgreSQL foi escolhido porque saldo, custo médio e Kardex dependem de chaves estrangeiras, índices únicos e travas dentro de uma transação.
+
+| Aba da planilha | Tabela | Obrigatórios | Chave única | Alimenta a lista de |
+|---|---|---|---|---|
+| Cadastro de Produtos | `est_produtos` | Código (automático se vazio), Nome, Unidade | Código; Nome | Produto em Entradas e Saidas |
+| Cadastro de Fornecedores | `est_fornecedores` | Empresa | Empresa | Fornecedor em Entradas |
+| Cadastro de Locais | `est_locais` | Local | Local | Local em Entradas e Saidas |
+| Cadastro de Clientes | `est_clientes` | Setor | Setor | Cliente em Saidas |
+| Entradas | `est_movimentos` (`entrada`) | Data, Produto, Local, Nota Fiscal, Fornecedor, Quantidade, Custo Unitário | `id` e `n` | |
+| Saidas | `est_movimentos` (`saida`) | Data da Reserva, Produto, Cliente, Quantidade, responsável; OS se houver veículo | `id` e `n`; Seq automático | |
+| Estoque, Análise de compras, Auxiliar, Gráfico | calculados | | | |
+
+- `est_saldos` guarda o saldo por local com `check (quantidade >= 0)`. `est_lanca` trava o produto (`for update`), confere o saldo, recalcula o custo médio móvel e grava movimento e auditoria na mesma transação.
+- `est_movimentos` e `est_auditoria` recusam `update`, `delete` e `truncate`. Erro se corrige com estorno.
+- Situação, como na planilha: saldo abaixo do mínimo é `Abaixo` (Crítico); até 1,3 vez o mínimo é `Limite` (Atenção); acima disso é `OK` (Normal).
+- Tempo real: cada gravação publica um aviso vazio no canal `estoque` do Supabase Realtime, e as telas abertas buscam o que mudou. Sem o canal, a leitura continua a cada 12 segundos.
+- A importação aceita a planilha original e a exportada pelo sistema, é tudo ou nada e pula linhas que já entraram.
+- O inspetor consulta itens e saldos, sem custos nem movimentos.
 
 Dentro do claude.ai o sistema usa o banco do próprio claude.ai e ignora `config.js`.
 
