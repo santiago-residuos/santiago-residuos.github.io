@@ -75,10 +75,12 @@ if (!self.claude?.use && self.BANCO?.url) {
     encerrar: (mov, motivo, usuario) => kFaz('encerrar_epi', { mov, motivo, usuario }), gravar: (tabela, itens, usuario) => kFaz('gravar_estoque', { tabela, itens, usuario }), importar: (dados, usuario) => kFaz('importar_estoque', { dados, usuario }),
     checar: (campo, valor, id) => rpc('checar_estoque', { campo, valor, id }), auditoria: (antes_de, item) => rpc('auditoria_estoque', { antes_de, item }),
   };
+  // com Manutenção e pneus em uso, veículos e pneus são lançados só lá
+  let uso = false; const fPuxa = async () => { try { const v = !!(await rpc('frota_acesso', {})).em_uso; if (v !== uso) { uso = v; self.dispatchEvent(new Event('frota-uso')); } } catch {} };
   async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
   const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
   const db = {
-    get papel() { return papel; }, lavagens, equip, escala, estoque,
+    get papel() { return papel; }, get uso() { return uso; }, lavagens, equip, escala, estoque,
     guardarFoto: (id, pneu, imagem) => rpc('guardar_foto', { id, pneu, imagem }),
     verFoto: async id => (await rpc('ver_foto', { id })).imagem,
     doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
@@ -87,7 +89,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   async function abrir() {
     if (!chave) return { semAcesso: true };
     for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
-    await Promise.all([lPuxa(), ePuxa(), sPuxa(), kPuxa()]); kLiga();
+    await Promise.all([lPuxa(), ePuxa(), sPuxa(), kPuxa(), fPuxa()]); kLiga(); setInterval(() => document.hidden || fPuxa(), 300000);
     const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); sPuxa(); kPuxa(); } };
     setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
     return db;
