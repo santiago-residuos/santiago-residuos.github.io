@@ -309,7 +309,7 @@ setInterval(() => { if (document.hidden) return; if (FILA.some(x => !x.erro)) en
 
 async function abreGuardado() { const g = CH && await bd('kv', 'readonly', s => s.get(kRet())).catch(() => null); if (g && !D) { D = g; indexar(); } render(); }
 (async () => {
-  lerPedido(); lerRota(); if (demo && !self.BANCO_DEMO) { demo = false; acharChave(); } await lerFila(); if (!CH) return render(); await abreGuardado(); await puxar(!D); fazPedido(); enviarFila();
+  lerPedido(); lerRota(); if (demo && !self.BANCO_DEMO) { demo = false; guarda.por('frota-modo', null); acharChave(); } await lerFila(); if (!CH) return render(); await abreGuardado(); await puxar(!D); fazPedido(); enviarFila();
   if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => document.fonts.ready.then(() => r.active.postMessage({ fontes: performance.getEntriesByType('resource').map(x => x.name) }))).catch(() => {});
   navigator.storage?.persist?.().catch(() => {});
 })();
