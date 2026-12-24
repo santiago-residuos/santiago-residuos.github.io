@@ -367,6 +367,11 @@ create table if not exists frota.pneu_sucateamentos (
 );
 create unique index if not exists sucateamento_unico on frota.pneu_sucateamentos (id_pneu) where status <> 'Recusado';
 
+-- ===== Apoio às telas =====
+create table if not exists frota.operacoes (id text primary key check (id ~ '^[A-Za-z0-9_-]{8,80}$'), id_usuario text not null, acao text not null, resposta jsonb not null, em timestamptz not null default clock_timestamp()); -- a mesma operação reenviada pela fila sem internet não grava duas vezes
+create table if not exists frota.sessoes (resumo bytea primary key, id_usuario text not null references frota.usuarios_perfis, ate timestamptz not null); -- pessoa que entrou com PIN num aparelho compartilhado
+insert into frota.parametros values ('em_uso', 'false'), ('demonstracao', 'false') on conflict do nothing;
+
 -- nada é acessível de fora: a entrada é só pelas funções de public
 do $$ declare t text; begin
   for t in select c.relname from pg_class c where c.relnamespace = 'frota'::regnamespace and c.relkind = 'r' loop execute format('alter table frota.%I enable row level security', t); end loop;

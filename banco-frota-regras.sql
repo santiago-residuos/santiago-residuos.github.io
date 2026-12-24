@@ -16,6 +16,7 @@ create or replace function frota.entrar(chave text) returns frota.usuarios_perfi
 declare u frota.usuarios_perfis; p text;
 begin
   select * into u from frota.usuarios_perfis x where x.chave_resumo = sha256(convert_to(coalesce(chave, ''), 'UTF8')) and x.ativo;
+  if not found then select x.* into u from frota.sessoes s join frota.usuarios_perfis x using (id_usuario) where s.resumo = sha256(convert_to(coalesce(chave, ''), 'UTF8')) and s.ate > clock_timestamp() and x.ativo; end if;
   if not found then -- os dois links antigos continuam valendo
     p := pneus.papel_de(chave);
     select * into u from frota.usuarios_perfis x where x.id_usuario = 'link-' || p and x.ativo;
@@ -26,6 +27,7 @@ end $$;
 insert into frota.usuarios_perfis (id_usuario, nome, perfil) values ('link-gestor', 'Gestor (link geral)', 'Administrador'), ('link-inspetor', 'Inspetor (link geral)', 'Borracheiro / Técnico de Pneus') on conflict do nothing;
 
 -- ===== Auditoria =====
+create or replace function frota.numero(v numeric) returns text language sql immutable set search_path = '' as $$ select rtrim(translate(to_char(v, 'FM999,999,999,990.9'), ',.', '.,'), ',') $$; -- 12.345,6 nas mensagens
 create or replace function frota.tg_audita() returns trigger language plpgsql security definer set search_path = '' as $$
 declare a jsonb; n jsonb; fora text[] := array['chave_resumo', 'pin_resumo', 'pin_erros', 'pin_bloqueado_ate', 'arquivo', 'alterado']; id text; ac text; c text;
 begin
@@ -33,7 +35,7 @@ begin
   if tg_op <> 'INSERT' then a := to_jsonb(old) - fora; end if;
   if tg_op <> 'DELETE' then n := to_jsonb(new) - fora; end if;
   if tg_op = 'UPDATE' and a = n then
-    if tg_table_name <> 'usuarios_perfis' or (old.chave_resumo is not distinct from new.chave_resumo and old.pin_resumo is not distinct from new.pin_resumo) then return null; end if;
+    if to_jsonb(old)->'chave_resumo' is not distinct from to_jsonb(new)->'chave_resumo' and to_jsonb(old)->'pin_resumo' is not distinct from to_jsonb(new)->'pin_resumo' then return null; end if;
     n := n || '{"acesso": "link ou PIN trocado"}';
   end if;
   foreach c in array tg_argv loop id := concat_ws(' ', id, coalesce(n, a)->>c); end loop;
@@ -48,7 +50,7 @@ begin
 end $$;
 do $$ declare r record; begin
   for r in select c.relname t, (select string_agg(quote_literal(a.attname), ', ' order by k.o) from pg_constraint p, unnest(p.conkey) with ordinality k(n, o), pg_attribute a where p.conrelid = c.oid and p.contype = 'p' and a.attrelid = c.oid and a.attnum = k.n) pk
-    from pg_class c where c.relnamespace = 'frota'::regnamespace and c.relkind = 'r' and c.relname not in ('audit_log', 'os_transicoes') loop
+    from pg_class c where c.relnamespace = 'frota'::regnamespace and c.relkind = 'r' and c.relname not in ('audit_log', 'os_transicoes', 'operacoes', 'sessoes') loop
     execute format('create or replace trigger z_audita after insert or update or delete on frota.%I for each row execute function frota.tg_audita(%s)', r.t, r.pk);
   end loop;
   foreach r.t in array array['audit_log', 'os_transicoes'] loop
@@ -61,7 +63,7 @@ end $$;
 create or replace function frota.tg_exclui() returns trigger language plpgsql security definer set search_path = '' as $$
 begin if frota.eu('migrando') is distinct from '1' and pg_trigger_depth() < 2 then perform frota.exige('{}', 'excluir registros'); end if; return old; end $$; -- dentro de outro gatilho é o próprio sistema refazendo as posições
 do $$ declare t text; begin
-  for t in select c.relname from pg_class c where c.relnamespace = 'frota'::regnamespace and c.relkind = 'r' and c.relname not in ('audit_log', 'os_transicoes') loop
+  for t in select c.relname from pg_class c where c.relnamespace = 'frota'::regnamespace and c.relkind = 'r' and c.relname not in ('audit_log', 'os_transicoes', 'operacoes', 'sessoes') loop
     execute format('create or replace trigger a_exclui before delete on frota.%I for each row execute function frota.tg_exclui()', t); end loop;
 end $$;
 create or replace function frota.tg_alterado() returns trigger language plpgsql set search_path = '' as $$ begin new.alterado := clock_timestamp(); return new; end $$;
@@ -138,17 +140,17 @@ begin
   end if;
   new.trecho := coalesce(a.trecho, (select min(x.trecho) from frota.contadores_leitura x where x.id_veiculo = new.id_veiculo and x.anulada_em is null), 1);
   if new.odometro_km is not null then
-    if ak.trecho = new.trecho and new.odometro_km < ak.odometro_km then perform frota.falha(format('O hodômetro informado (%s km) é menor que o de %s (%s km).', new.odometro_km, to_char(ak.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), ak.odometro_km)); end if;
+    if ak.trecho = new.trecho and new.odometro_km < ak.odometro_km then perform frota.falha(format('O hodômetro informado (%s km) é menor que o de %s (%s km).', frota.numero(new.odometro_km), to_char(ak.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), frota.numero(ak.odometro_km))); end if;
     select * into p from frota.contadores_leitura x where x.id_veiculo = new.id_veiculo and x.anulada_em is null and x.data_hora > new.data_hora and x.odometro_km is not null and x.trecho = new.trecho order by x.data_hora, x.criado_em limit 1;
-    if found and new.odometro_km > p.odometro_km then perform frota.falha(format('Em %s o hodômetro já marcava %s km. A leitura informada (%s km) é maior.', to_char(p.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), p.odometro_km, new.odometro_km)); end if;
+    if found and new.odometro_km > p.odometro_km then perform frota.falha(format('Em %s o hodômetro já marcava %s km. A leitura informada (%s km) é maior.', to_char(p.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), frota.numero(p.odometro_km), frota.numero(new.odometro_km))); end if;
     q := (new.odometro_km - ak.odometro_km) / greatest(1, extract(epoch from new.data_hora - ak.data_hora) / 86400);
-    if not mig and ak.trecho = new.trecho and q > frota.par('salto_km_dia') and length(trim(coalesce(new.justificativa, ''))) < 10 then perform frota.falha(format('Salto de %s km desde a última leitura. Confira o número ou justifique.', new.odometro_km - ak.odometro_km)); end if;
+    if not mig and ak.trecho = new.trecho and q > frota.par('salto_km_dia') and length(trim(coalesce(new.justificativa, ''))) < 10 then perform frota.falha(format('Salto de %s km desde a última leitura. Confira o número ou justifique.', frota.numero(new.odometro_km - ak.odometro_km))); end if;
     new.km_total := case when ak.id_leitura is not null then ak.km_total + new.odometro_km - ak.odometro_km when p.id_leitura is not null then p.km_total - p.odometro_km + new.odometro_km else new.odometro_km end;
   end if;
   if new.horimetro_h is not null then
-    if ah.trecho = new.trecho and new.horimetro_h < ah.horimetro_h then perform frota.falha(format('O horímetro informado (%s h) é menor que o de %s (%s h).', new.horimetro_h, to_char(ah.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), ah.horimetro_h)); end if;
+    if ah.trecho = new.trecho and new.horimetro_h < ah.horimetro_h then perform frota.falha(format('O horímetro informado (%s h) é menor que o de %s (%s h).', frota.numero(new.horimetro_h), to_char(ah.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), frota.numero(ah.horimetro_h))); end if;
     p := null; select * into p from frota.contadores_leitura x where x.id_veiculo = new.id_veiculo and x.anulada_em is null and x.data_hora > new.data_hora and x.horimetro_h is not null and x.trecho = new.trecho order by x.data_hora, x.criado_em limit 1;
-    if found and new.horimetro_h > p.horimetro_h then perform frota.falha(format('Em %s o horímetro já marcava %s h. A leitura informada (%s h) é maior.', to_char(p.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), p.horimetro_h, new.horimetro_h)); end if;
+    if found and new.horimetro_h > p.horimetro_h then perform frota.falha(format('Em %s o horímetro já marcava %s h. A leitura informada (%s h) é maior.', to_char(p.data_hora at time zone 'America/Sao_Paulo', 'DD/MM/YYYY'), frota.numero(p.horimetro_h), frota.numero(new.horimetro_h))); end if;
     if not mig and ah.trecho = new.trecho and (new.horimetro_h - ah.horimetro_h) > 1 + frota.par('salto_h_dia') / 24 * extract(epoch from new.data_hora - ah.data_hora) / 3600 and length(trim(coalesce(new.justificativa, ''))) < 10 then perform frota.falha('O horímetro avançou mais horas do que se passaram. Confira o número ou justifique.'); end if;
     new.h_total := case when ah.id_leitura is not null then ah.h_total + new.horimetro_h - ah.horimetro_h when p.id_leitura is not null then p.h_total - p.horimetro_h + new.horimetro_h else new.horimetro_h end;
   end if;

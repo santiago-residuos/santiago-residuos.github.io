@@ -142,5 +142,7 @@ do $$ declare rs jsonb; k jsonb; a text; b text; e text; g text; l text; an text
   insert into frota.pneu_sucateamentos (id_pneu, vida, id_os, data, motivo, laudo, id_anexo) values (a, 1, rs->>'id_os', pneus.est_hoje(), 'Corte lateral', 'Corte de 12 cm no costado, sem recuperação.', an); update frota.pneu_sucateamentos set status = 'Aprovado' where id_pneu = a;
 end $$;
 select frota.verificar_vencimentos();
+update frota.usuarios_perfis set pin_resumo = extensions.crypt('1234', extensions.gen_salt('bf', 6)); -- PIN de todos na demonstração: 1234
+update frota.parametros set valor = 'true' where nome in ('em_uso', 'demonstracao');
 drop function frota.demo_t(int, numeric); drop function frota.demo_causa(text); drop function frota.demo_fecha(text, timestamptz, numeric, text, numeric, text);
 commit;
