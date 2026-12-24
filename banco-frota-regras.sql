@@ -116,7 +116,7 @@ declare a frota.contadores_leitura; ak frota.contadores_leitura; ah frota.contad
 begin
   if tg_op = 'UPDATE' then
     if old.anulada_em is not null or (to_jsonb(new) - 'anulada_em' - 'anulada_motivo') <> (to_jsonb(old) - 'anulada_em' - 'anulada_motivo') then perform frota.falha('Leitura gravada não é alterada. Anule e lance outra.'); end if;
-    perform frota.exige('{}', 'anular leitura de contador');
+    if frota.eu('interno') is distinct from '1' then perform frota.exige('{}', 'anular leitura de contador'); end if;
     if length(trim(coalesce(new.anulada_motivo, ''))) < 10 then perform frota.falha('Explique por que a leitura está sendo anulada (mínimo de 10 letras).'); end if;
     if old.origem = 'troca_painel' and exists (select from frota.contadores_leitura x where x.id_veiculo = old.id_veiculo and x.trecho = old.trecho and x.id_leitura <> old.id_leitura and x.anulada_em is null) then perform frota.falha('Há leituras depois da troca de painel. Anule-as antes.'); end if;
     return new;
@@ -389,9 +389,9 @@ create or replace trigger regra before insert on frota.checklists_diarios for ea
 create or replace view frota.vw_consumo with (security_invoker = true) as -- um trecho por tanque cheio; parcial soma ao trecho seguinte
   select t.*, case when km > 0 and litros > 0 then round(km / litros, 2) end as km_l, case when horas > 0 then round(litros / horas, 2) end as l_h, case when litros > 0 then round(arla / litros * 100, 2) end as arla_pct, case when km > 0 then round(valor / km, 4) end as custo_km from (
     select c.id_abastecimento, c.id_veiculo, c.data_hora, c.km_total - a.km_total as km, c.h_total - a.h_total as horas, s.litros, s.arla, s.valor from (
-      select b.*, l.km_total, l.h_total, lag(b.data_hora) over w as cheio_antes from frota.abastecimentos b join frota.contadores_leitura l using (id_leitura) where b.tanque_cheio and b.litros_diesel > 0 window w as (partition by b.id_veiculo order by b.data_hora)) c
-    join lateral (select l.km_total, l.h_total from frota.abastecimentos b join frota.contadores_leitura l using (id_leitura) where b.id_veiculo = c.id_veiculo and b.data_hora = c.cheio_antes and b.tanque_cheio limit 1) a on true
-    join lateral (select sum(b.litros_diesel) litros, sum(b.litros_arla) arla, sum(b.valor_total) valor from frota.abastecimentos b where b.id_veiculo = c.id_veiculo and b.data_hora > c.cheio_antes and b.data_hora <= c.data_hora) s on true) t;
+      select b.*, l.km_total, l.h_total, lag(b.data_hora) over w as cheio_antes from frota.abastecimentos b join frota.contadores_leitura l using (id_leitura) where b.tanque_cheio and b.litros_diesel > 0 and b.anulado_em is null window w as (partition by b.id_veiculo order by b.data_hora)) c
+    join lateral (select l.km_total, l.h_total from frota.abastecimentos b join frota.contadores_leitura l using (id_leitura) where b.id_veiculo = c.id_veiculo and b.data_hora = c.cheio_antes and b.tanque_cheio and b.anulado_em is null limit 1) a on true
+    join lateral (select sum(b.litros_diesel) litros, sum(b.litros_arla) arla, sum(b.valor_total) valor from frota.abastecimentos b where b.id_veiculo = c.id_veiculo and b.data_hora > c.cheio_antes and b.data_hora <= c.data_hora and b.anulado_em is null) s on true) t;
 create or replace function frota.tg_abastecimento() returns trigger language plpgsql security definer set search_path = '' as $$
 declare v frota.veiculos; l frota.contadores_leitura; a record; lt numeric; m numeric; d numeric := frota.par('consumo_desvio_pct') / 100; j boolean := length(trim(coalesce(new.justificativa, ''))) >= 10;
 begin
@@ -401,9 +401,9 @@ begin
   if v.tanque_l < new.litros_diesel then if not j then perform frota.falha(format('%s litros passam da capacidade do tanque (%s litros). Confira ou justifique.', trim_scale(new.litros_diesel), trim_scale(v.tanque_l))); end if; new.alertas := new.alertas || 'Volume acima do tanque'::text; end if;
   if v.tanque_arla_l < new.litros_arla then if not j then perform frota.falha('O volume de Arla passa da capacidade do tanque. Confira ou justifique.'); end if; new.alertas := new.alertas || 'Arla acima do tanque'::text; end if;
   if new.tanque_cheio and new.litros_diesel > 0 then
-    select b.data_hora, x.km_total into a from frota.abastecimentos b join frota.contadores_leitura x using (id_leitura) where b.id_veiculo = new.id_veiculo and b.tanque_cheio and b.litros_diesel > 0 and b.data_hora < new.data_hora order by b.data_hora desc limit 1;
+    select b.data_hora, x.km_total into a from frota.abastecimentos b join frota.contadores_leitura x using (id_leitura) where b.id_veiculo = new.id_veiculo and b.tanque_cheio and b.litros_diesel > 0 and b.anulado_em is null and b.data_hora < new.data_hora order by b.data_hora desc limit 1;
     if a.km_total is not null and l.km_total is not null then
-      lt := new.litros_diesel + coalesce((select sum(b.litros_diesel) from frota.abastecimentos b where b.id_veiculo = new.id_veiculo and b.data_hora > a.data_hora and b.data_hora < new.data_hora), 0); m := (l.km_total - a.km_total) / lt;
+      lt := new.litros_diesel + coalesce((select sum(b.litros_diesel) from frota.abastecimentos b where b.id_veiculo = new.id_veiculo and b.data_hora > a.data_hora and b.data_hora < new.data_hora and b.anulado_em is null), 0); m := (l.km_total - a.km_total) / lt;
       if m < v.km_l_min * (1 - d) then new.alertas := new.alertas || format('Consumo de %s km/L, abaixo do esperado', replace(round(m, 2)::text, '.', ','))::text; elsif m > v.km_l_max * (1 + d) then new.alertas := new.alertas || format('Consumo de %s km/L, acima do esperado', replace(round(m, 2)::text, '.', ','))::text; end if;
     end if;
   end if;

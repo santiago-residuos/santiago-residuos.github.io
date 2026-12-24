@@ -238,7 +238,9 @@ create table if not exists frota.abastecimentos (
   tanque_cheio boolean not null default true, justificativa text, alertas text[] not null default '{}', id_usuario text, criado_em timestamptz not null default clock_timestamp(),
   check (litros_diesel + litros_arla > 0), check (tipo = 'Interno' or (id_fornecedor is not null and documento is not null))
 );
-create unique index if not exists abastecimentos_unico on frota.abastecimentos (id_veiculo, data, round(litros_diesel * preco_diesel + litros_arla * preco_arla + valor_aditivo, 2), coalesce(frota.norma(documento), id_leitura));
+alter table frota.abastecimentos add column if not exists anulado_em timestamptz, add column if not exists anulado_motivo text; -- anulado fica no histórico e sai das contas
+drop index if exists frota.abastecimentos_unico;
+create unique index abastecimentos_unico on frota.abastecimentos (id_veiculo, data, round(litros_diesel * preco_diesel + litros_arla * preco_arla + valor_aditivo, 2), coalesce(frota.norma(documento), id_leitura)) where anulado_em is null;
 create index if not exists abastecimentos_veiculo on frota.abastecimentos (id_veiculo, data_hora);
 
 create table if not exists frota.checklists_diarios (

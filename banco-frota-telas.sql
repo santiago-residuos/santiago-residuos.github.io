@@ -55,19 +55,20 @@ begin
   if v = versao then return jsonb_build_object('igual', true); end if;
   c := frota.ve_custo(); doc := c; mot := u.perfil = 'Motorista';
   r := jsonb_build_object('v', v, 'eu', jsonb_build_object('id', u.id_usuario, 'nome', u.nome, 'perfil', u.perfil, 'pin', u.pin_resumo is not null), 'em_uso', frota.liga('em_uso'), 'demo', frota.liga('demonstracao'), 'hoje', h, 'custo', c,
-    'par', (select jsonb_object_agg(p.nome, p.valor) from frota.parametros p where p.nome not in ('demo_link', 'vencimentos_em')),
+    'par', (select jsonb_object_agg(p.nome, p.valor) from frota.parametros p where p.nome not in ('demo_link', 'vencimentos_em', 'em_uso_desde')),
     'demo_link', case when u.perfil = 'Administrador' then (select p.valor from frota.parametros p where p.nome = 'demo_link') end,
     'veiculos', coalesce((select jsonb_agg((case when doc then to_jsonb(x) else to_jsonb(x) - 'chassi' - 'renavam' - 'outros' - 'motor_numero' end) - 'criado_em' - 'alterado' || jsonb_build_object('estepes', coalesce((x.outros->>'estepes')::int, 0), 'km', k.odometro_km, 'km_total', k.km_total, 'km_em', k.km_em, 'h', k.horimetro_h, 'h_total', k.h_total, 'h_em', k.h_em) order by x.prefixo)
       from frota.veiculos x join frota.vw_contador_atual k using (id_veiculo) where x.ativo), '[]'),
     'checks', coalesce((select jsonb_agg(jsonb_build_object('id_veiculo', x.id_veiculo, 'momento', x.momento, 'em', x.data_hora, 'ruim', x.critico_reprovado) order by x.data_hora) from frota.checklists_diarios x where x.data_hora > clock_timestamp() - interval '36 hours'), '[]'),
     'pessoas', coalesce((select jsonb_agg(jsonb_build_object('id', x.id_usuario, 'nome', x.nome, 'perfil', x.perfil, 'pin', x.pin_resumo is not null) order by x.nome) from frota.usuarios_perfis x where x.ativo), '[]'),
-    'os', coalesce((select jsonb_agg(jsonb_build_object('id', o.id_os, 'numero', o.numero, 'v', o.id_veiculo, 'tipo', o.tipo, 'status', o.status, 'status_em', o.status_em, 'pri', o.prioridade, 'origem', o.origem, 'sug', o.sugestao, 'desc', o.descricao, 'em', o.aberta_em, 'para', o.para_veiculo, 'hh', o.hh_estimado, 'fim', o.concluida_em, 'ocorr', jsonb_array_length(o.ocorrencias),
+    'os', coalesce((select jsonb_agg(jsonb_build_object('id', o.id_os, 'numero', o.numero, 'v', o.id_veiculo, 'tipo', o.tipo, 'status', o.status, 'status_em', o.status_em, 'pri', o.prioridade, 'origem', o.origem, 'sug', o.sugestao, 'desc', o.descricao, 'em', o.aberta_em, 'para', o.para_veiculo, 'pini', o.parada_inicio, 'hh', o.hh_estimado, 'fim', o.concluida_em, 'ocorr', jsonb_array_length(o.ocorrencias),
         'tec', (select jsonb_agg(distinct m.id_tecnico) from frota.os_mao_obra m where m.id_os = o.id_os), 'pecas', (select count(*) from frota.os_itens_pecas i where i.id_os = o.id_os and i.status = 'Solicitada')) order by o.aberta_em desc)
       from frota.os o where (o.status not in ('Encerrada', 'Cancelada') or o.status_em > clock_timestamp() - interval '60 days') and (not mot or o.id_solicitante = u.id_usuario)), '[]'));
+  r := r || jsonb_build_object('fornecedores', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.empresa, 'tipos', x.tipos) order by x.empresa) from pneus.est_fornecedores x where x.ativo and (not mot or 'Posto' = any (x.tipos))), '[]'));
   if mot then return r; end if;
   return r || jsonb_build_object(
     'posicoes', coalesce((select jsonb_agg(jsonb_build_object('v', l.id_veiculo, 'p', l.posicao, 'e', l.eixo, 'l', l.lado, 'r', l.rodado, 'f', l.funcao, 'g', l.geminado, 'o', l.ordem, 'psi', l.psi_alvo) order by l.id_veiculo, l.eixo = 0, l.ordem) from frota.veiculo_posicoes_layout l join frota.veiculos x using (id_veiculo) where x.ativo), '[]'),
-    'pneus', coalesce((select jsonb_agg(jsonb_build_object('id', p.id_pneu, 'fogo', p.numero_fogo, 'qr', p.qr_code, 'marca', p.marca, 'modelo', p.modelo, 'medida', p.medida, 'desenho', coalesce(z.desenho, p.desenho), 'banda', z.marca_banda, 'dot', p.dot, 'aq', p.aquisicao, 'vida', p.vida_atual, 'status', p.status, 'unidade', p.unidade, 'v', k.id_veiculo, 'pos', k.posicao, 'desde', m.data_entrada, 'km_pos', k.km_parcial_posicao, 'km_vida', k.km_parcial_vida, 'km_total', k.km_total_carcaca,
+    'pneus', coalesce((select jsonb_agg(jsonb_build_object('id', p.id_pneu, 'lote', case when p.status = 'Em Recapagem' then (select i.id_lote from frota.pneu_recapagens_itens i where i.id_pneu = p.id_pneu and i.resultado is null limit 1) end, 'fogo', p.numero_fogo, 'qr', p.qr_code, 'marca', p.marca, 'modelo', p.modelo, 'medida', p.medida, 'desenho', coalesce(z.desenho, p.desenho), 'banda', z.marca_banda, 'dot', p.dot, 'aq', p.aquisicao, 'vida', p.vida_atual, 'status', p.status, 'unidade', p.unidade, 'v', k.id_veiculo, 'pos', k.posicao, 'desde', m.data_entrada, 'km_pos', k.km_parcial_posicao, 'km_vida', k.km_parcial_vida, 'km_total', k.km_total_carcaca,
         's0', z.sulco_inicial, 'par', g.id_parametro, 'alvo', case when k.id_veiculo is not null then frota.alvo_psi(k.id_veiculo, k.posicao, p.id_pneu) end,
         'sulco', (select jsonb_build_object('m', s.menor, 'em', s.data_hora, 'p', jsonb_build_array(s.ombro_interno, s.centro_interno, s.centro_externo, s.ombro_externo), 'd', s.desgaste) from frota.pneu_inspecoes_sulco s where s.id_pneu = p.id_pneu and s.vida = p.vida_atual order by s.data_hora desc limit 1),
         'psi', (select jsonb_build_object('e', y.psi_encontrada, 'a', y.psi_ajustada, 'alvo', y.psi_alvo, 'dv', y.desvio_pct, 'em', y.data_hora) from frota.pneu_calibracoes y where y.id_pneu = p.id_pneu and y.id_veiculo = k.id_veiculo order by y.data_hora desc limit 1),
@@ -78,7 +79,7 @@ begin
     'docs', case when doc then coalesce((select jsonb_agg(to_jsonb(x) order by x.vencimento) from frota.veiculo_documentos x where x.ativo), '[]') else '[]' end,
     'laudos', coalesce((select jsonb_agg(to_jsonb(x) order by x.data desc) from (select * from frota.laudos_preditiva y order by y.data desc limit 200) x), '[]'),
     'falhas', (select jsonb_agg(jsonb_build_array(x.id_falha, x.id_pai, x.nivel, x.nome) order by x.nivel, x.nome) from frota.arvore_falhas x where x.ativo),
-    'fornecedores', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.empresa, 'tipos', x.tipos) order by x.empresa) from pneus.est_fornecedores x where x.ativo), '[]'), 'centros', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome) order by x.nome) from pneus.est_centros x where x.ativo), '[]'),
+    'motoristas', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome) order by x.nome) from pneus.est_colaboradores x where x.ativo and (pneus.est_chave(x.funcao) like '%motorista%' or exists (select from frota.usuarios_perfis y where y.id_colaborador = x.id and y.perfil = 'Motorista'))), '[]'), 'centros', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome) order by x.nome) from pneus.est_centros x where x.ativo), '[]'),
     'locais', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.local) order by x.local) from pneus.est_locais x where x.ativo), '[]'), 'setores', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.setor) order by x.setor) from pneus.est_clientes x where x.ativo), '[]'),
     'produtos', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'cod', x.codigo, 'nome', x.nome, 'un', x.unidade, 'saldo', x.saldo) order by x.nome) from pneus.est_produtos x where x.ativo), '[]'),
     'pecas', coalesce((select jsonb_agg(jsonb_build_object('id', i.id_item, 'os', i.id_os, 'prod', i.id_produto, 'q', i.quantidade, 'em', i.criado_em) order by i.criado_em) from frota.os_itens_pecas i where i.status = 'Solicitada'), '[]'),
@@ -93,7 +94,7 @@ create or replace function public.frota_ver(chave text, o_que text, id text defa
 declare u frota.usuarios_perfis; c boolean; tira text[]; r jsonb; hist jsonb;
 begin
   u := frota.entrar(chave); c := frota.ve_custo(); tira := case when c then '{}' else array['valor_hora', 'custo', 'custo_unitario', 'custo_total', 'valor', 'valor_compra', 'prejuizo_borracha', 'prejuizo_carcaca', 'prejuizo_total'] end;
-  if u.perfil = 'Motorista' and o_que not in ('os', 'anexo') then perform frota.falha('Seu perfil não permite ver este registro.'); end if;
+  if u.perfil = 'Motorista' and o_que not in ('os', 'anexo', 'abastecimentos') then perform frota.falha('Seu perfil não permite ver este registro.'); end if;
   if o_que = 'os' then
     if u.perfil = 'Motorista' and not exists (select from frota.os x where x.id_os = id and x.id_solicitante = u.id_usuario) then perform frota.falha('Seu perfil não permite ver esta OS.'); end if;
     select to_jsonb(x) || jsonb_build_object('solicitante', (select y.nome from frota.usuarios_perfis y where y.id_usuario = x.id_solicitante),
@@ -133,6 +134,7 @@ begin
     perform frota.exige('{}', 'ver os colaboradores');
     r := jsonb_build_object('linhas', coalesce((select jsonb_agg(to_jsonb(y)) from (select x.id, x.nome, x.matricula, x.funcao from pneus.est_colaboradores x where x.ativo and length(trim(coalesce(id, ''))) >= 2 and (pneus.est_chave(x.nome) like '%' || pneus.est_chave(id) || '%' or x.matricula = trim(id)) and not exists (select from frota.usuarios_perfis p where p.id_colaborador = x.id) order by x.nome limit 8) y), '[]'));
   end if;
+  if r is null then r := frota.ver_gestao(o_que, id, u); end if; -- banco-frota-gestao.sql
   if r is null then perform frota.falha('Registro não encontrado.'); end if;
   return r;
 exception when sqlstate 'FR001' then return jsonb_build_object('erro', sqlerrm); end $$;
@@ -288,15 +290,23 @@ begin
   when 'falha' then perform frota.exige(plan, 'mudar a árvore de falhas');
     if d ? 'ativo' then update frota.arvore_falhas z set ativo = (d->>'ativo')::boolean where z.id_falha = id and z.id_falha <> 'causa-programada'; else insert into frota.arvore_falhas (id_falha, id_pai, nivel, nome) values (id, nullif(d->>'id_pai', ''), (d->>'nivel')::int, trim(d->>'nome')); r := jsonb_build_object('id', id); end if;
   when 'colocar_em_uso' then perform frota.exige('{}', 'colocar o módulo em uso'); if frota.liga('em_uso') then perform frota.falha('O módulo já está em uso.'); end if;
-    r := frota.migrar(); update frota.parametros z set valor = 'true' where z.nome = 'em_uso'; perform frota.verificar_vencimentos();
-  else perform frota.falha('Operação desconhecida.');
+    r := frota.migrar(); update frota.parametros z set valor = 'true' where z.nome = 'em_uso'; insert into frota.parametros values ('em_uso_desde', to_jsonb(clock_timestamp())) on conflict (nome) do update set valor = excluded.valor; perform frota.verificar_vencimentos();
+  else r := frota.executa_gestao(op, acao, d, em); -- banco-frota-gestao.sql
   end case;
   return r;
 end $$;
 
+-- erro do banco em português; usado na gravação e na importação
+create or replace function frota.traduz(st text, c text, col text) returns text language sql immutable set search_path = '' as $$ select case st
+  when '23505' then case c when 'veiculos_prefixo' then 'Já existe um veículo com este prefixo.' when 'veiculos_placa' then 'Esta placa já está cadastrada.' when 'veiculos_chassi' then 'Este chassi já está cadastrado.' when 'veiculos_renavam' then 'Este Renavam já está cadastrado.' when 'pneus_fogo' then 'Este número de fogo já está cadastrado.' when 'pneus_qr' then 'Esta etiqueta já está em outro pneu.'
+      when 'abastecimentos_unico' then 'Este abastecimento já foi lançado: mesmo veículo, dia, valor e documento.' when 'recapagem_aberta_unica' then 'Este pneu já está em outro lote.' when 'planos_nome' then 'Já existe um plano com este nome.' when 'os_servicos_nf' then 'Esta nota já foi lançada nesta OS.' when 'sucateamento_unico' then 'Este pneu já tem pedido de sucateamento.' when 'est_fornecedores_unico' then 'Este fornecedor já está cadastrado.' when 'est_fornecedores_cnpj' then 'Este CNPJ já está cadastrado.' when 'pneu_parametros_unico' then 'Já existe limite para esta marca, modelo e medida.' else 'Este registro já existe.' end
+  when '23503' then 'Um dos itens escolhidos não existe mais. Atualize a tela e tente de novo.' when '23502' then 'Falta preencher: ' || replace(col, '_', ' ') || '.'
+  when '23514' then case when c like '%laudo_check' then 'Escreva o laudo com pelo menos 10 letras.' when c like '%inativo%' or c like 'pneus_check%' then 'Explique o motivo (mínimo de 5 letras).' when c like '%dot%' then 'O DOT tem 4 números: semana e ano, como 2325.' when c like 'pneu_inspecoes_sulco%' then 'Meça ao menos 3 pontos do pneu, de 0 a 40 mm.' when c like '%psi%' then 'Confira a pressão digitada.' when c like '%km_l%' then 'O consumo máximo precisa ser maior que o mínimo.' else 'Um dos valores está fora do permitido (' || c || ').' end
+  else 'Um dos números ou datas está inválido.' end $$;
+
 create or replace function public.frota_fazer(chave text, id text, acao text, dados jsonb, pin text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_variable
-declare u frota.usuarios_perfis; r jsonb; em timestamptz; c text;
+declare u frota.usuarios_perfis; r jsonb; em timestamptz; c text; col text;
 begin
   u := frota.entrar(chave);
   if id !~ '^[A-Za-z0-9_-]{8,80}$' or jsonb_typeof(dados) is distinct from 'object' or length(dados::text) > 6000000 then perform frota.falha('O pedido chegou incompleto. Tente de novo.'); end if;
@@ -309,7 +319,7 @@ begin
     update frota.usuarios_perfis x set pin_resumo = extensions.crypt(dados->>'novo', extensions.gen_salt('bf', 8)), pin_erros = 0, pin_bloqueado_ate = null where x.id_usuario = u.id_usuario; return '{"ok": true}';
   end if;
   if not frota.liga('em_uso') and acao <> 'colocar_em_uso' then perform frota.falha('O módulo ainda não foi colocado em uso. Por enquanto ele só mostra os dados.'); end if;
-  if acao in ('troca_painel', 'anular_leitura', 'veiculo_excluir', 'pneu_excluir', 'pneu_inativar', 'sucata_decidir', 'colocar_em_uso') then
+  if acao in ('troca_painel', 'anular_leitura', 'veiculo_excluir', 'pneu_excluir', 'pneu_inativar', 'sucata_decidir', 'colocar_em_uso', 'abastecimento_anular') then
     if u.pin_resumo is null then return '{"erro": "Crie seu PIN para continuar.", "pin": "criar"}'; end if;
     if pin is null then return '{"erro": "Digite seu PIN para confirmar.", "pin": "pedir"}'; end if;
     if not frota.confere_pin(u.id_usuario, pin) then return '{"erro": "PIN incorreto. Depois de 5 erros ele fica bloqueado por 15 minutos.", "pin": "errado"}'; end if;
@@ -320,14 +330,8 @@ begin
   insert into frota.operacoes values (id, u.id_usuario, acao, r); return r;
 exception
   when sqlstate 'FR001' then return jsonb_build_object('erro', sqlerrm);
-  when unique_violation then get stacked diagnostics c = constraint_name;
-    return jsonb_build_object('erro', case c when 'veiculos_prefixo' then 'Já existe um veículo com este prefixo.' when 'veiculos_placa' then 'Esta placa já está cadastrada.' when 'veiculos_chassi' then 'Este chassi já está cadastrado.' when 'veiculos_renavam' then 'Este Renavam já está cadastrado.' when 'pneus_fogo' then 'Este número de fogo já está cadastrado.' when 'pneus_qr' then 'Esta etiqueta já está em outro pneu.'
-      when 'planos_nome' then 'Já existe um plano com este nome.' when 'os_servicos_nf' then 'Esta nota já foi lançada nesta OS.' when 'sucateamento_unico' then 'Este pneu já tem pedido de sucateamento.' when 'est_fornecedores_unico' then 'Este fornecedor já está cadastrado.' when 'est_fornecedores_cnpj' then 'Este CNPJ já está cadastrado.' when 'pneu_parametros_unico' then 'Já existe limite para esta marca, modelo e medida.' else 'Este registro já existe.' end);
-  when foreign_key_violation then return jsonb_build_object('erro', 'Um dos itens escolhidos não existe mais. Atualize a tela e tente de novo.');
-  when not_null_violation then get stacked diagnostics c = column_name; return jsonb_build_object('erro', 'Falta preencher: ' || replace(c, '_', ' ') || '.');
-  when check_violation then get stacked diagnostics c = constraint_name;
-    return jsonb_build_object('erro', case when c like '%laudo_check' then 'Escreva o laudo com pelo menos 10 letras.' when c like '%inativo%' or c like 'pneus_check%' then 'Explique o motivo (mínimo de 5 letras).' when c like '%dot%' then 'O DOT tem 4 números: semana e ano, como 2325.' when c like 'pneu_inspecoes_sulco%' then 'Meça ao menos 3 pontos do pneu, de 0 a 40 mm.' when c like '%psi%' then 'Confira a pressão digitada.' when c like '%km_l%' then 'O consumo máximo precisa ser maior que o mínimo.' else 'Um dos valores está fora do permitido (' || c || ').' end);
-  when invalid_text_representation or invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range then return jsonb_build_object('erro', 'Um dos números ou datas está inválido.');
+  when unique_violation or foreign_key_violation or not_null_violation or check_violation or invalid_text_representation or invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range then
+    get stacked diagnostics c = constraint_name, col = column_name; return jsonb_build_object('erro', frota.traduz(sqlstate, c, col));
 end $$;
 
 -- aparelho compartilhado: a pessoa escolhe o nome e digita o PIN; vale 12 horas. Na demonstração troca de perfil sem PIN

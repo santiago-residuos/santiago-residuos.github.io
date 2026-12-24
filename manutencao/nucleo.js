@@ -85,15 +85,15 @@ async function ver(o_que, id = null, antes = null) {
 
 // ===== gravação =====
 // O que se lança no pátio e na oficina entra na fila quando não há sinal; o banco reconhece a mesma operação e não grava duas vezes.
-const NA_FILA = new Set(['leitura', 'checklist', 'anomalia', 'sulco', 'calibracao', 'movimentar', 'conserto', 'os_item', 'os_status', 'os_peca', 'mo_iniciar', 'mo_parar', 'mo_lancar', 'foto', 'sucata', 'pneu_estoque', 'pneu_etiqueta']);
+const NA_FILA = new Set(['leitura', 'checklist', 'anomalia', 'sulco', 'calibracao', 'movimentar', 'conserto', 'os_item', 'os_status', 'os_peca', 'mo_iniciar', 'mo_parar', 'mo_lancar', 'foto', 'sucata', 'pneu_estoque', 'pneu_etiqueta', 'abastecer']);
 const lerFila = async () => { FILA = ((await bd('fila', 'readonly', s => s.getAll()).catch(() => [])) || []).filter(x => x.demo === demo); };
 let EM = null; // ao corrigir um lançamento recusado, vale a hora em que ele foi feito
-async function fazer(acao, dados = {}, titulo = 'Lançamento', op = uid()) {
+async function fazer(acao, dados = {}, titulo = 'Lançamento', op = uid(), tempo = 45000) {
   dados = { em: EM || new Date().toISOString(), ...dados }; const enfileira = async () => { if (!await base) throw new Erro('Sem internet, e este navegador não permite guardar o lançamento. Tente de novo com sinal.'); await bd('fila', 'readwrite', s => s.add({ op, acao, dados, titulo, em: dados.em, ch: CH, quem: D?.eu.nome, demo })); await lerFila(); render(); return { fila: true }; };
   if (NA_FILA.has(acao) && (navigator.onLine === false || FILA.some(x => !x.erro))) { const r = await enfileira(); enviarFila(); return r; } // mantém a ordem dos lançamentos
   let pin = null;
   for (;;) {
-    let r; try { r = await rpc('frota_fazer', { id: op, acao, dados, pin }, CH, 45000); } catch (e) { if (e instanceof SemRede && NA_FILA.has(acao)) return enfileira(); if (e instanceof SemRede) throw new Erro('Sem conexão com o banco. O que você digitou continua aqui; tente de novo.'); throw e; }
+    let r; try { r = await rpc('frota_fazer', { id: op, acao, dados, pin }, CH, tempo); } catch (e) { if (e instanceof SemRede && NA_FILA.has(acao)) return enfileira(); if (e instanceof SemRede) throw new Erro('Sem conexão com o banco. O que você digitou continua aqui; tente de novo.'); throw e; }
     if (r.pin) { pin = await pedirPin(r.pin, r.erro); if (pin == null) throw new Erro('Nada foi gravado: faltou o PIN.'); continue; }
     if (r.erro) throw new Erro(r.erro);
     detalhes.clear(); await puxar(); return r;

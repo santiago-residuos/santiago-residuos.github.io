@@ -141,6 +141,19 @@ do $$ declare rs jsonb; k jsonb; a text; b text; e text; g text; l text; an text
   insert into frota.anexos (entidade, id_registro, nome, tipo, arquivo) values ('pneus', a, 'foto-demo.gif', 'image/gif', decode('47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b', 'hex')) returning id_anexo into an;
   insert into frota.pneu_sucateamentos (id_pneu, vida, id_os, data, motivo, laudo, id_anexo) values (a, 1, rs->>'id_os', pneus.est_hoje(), 'Corte lateral', 'Corte de 12 cm no costado, sem recuperação.', an); update frota.pneu_sucateamentos set status = 'Aprovado' where id_pneu = a;
 end $$;
+
+-- [complemento da Fase 4] pode ser executado sozinho na demonstração já criada
+do $$ declare r pneus.est_movimentos; begin
+  perform frota.assume(u) from frota.usuarios_perfis u where u.id_usuario = 'link-gestor';
+  if exists (select from pneus.est_produtos where id = 'de11') then return; end if;
+  perform set_config('frota.migrando', '1', true); update frota.pneu_movimentacoes m set tipo = 'Implantação' where m.tipo = 'Montagem' and m.data_entrada = (select min(x.data_entrada) from frota.pneu_movimentacoes x); perform set_config('frota.migrando', '', true); -- a primeira montagem é a carga inicial da frota
+  insert into pneus.est_produtos (id, codigo, nome, unidade, minimo, categoria, criado_por) values ('de11', '9011', 'Diesel S10 (tanque próprio)', 'L', 2000, 'Combustíveis, Arla e Lubrificantes', 'Demo'), ('de12', '9012', 'Arla 32 (tanque próprio)', 'L', 200, 'Combustíveis, Arla e Lubrificantes', 'Demo');
+  r.lote := 'demo-tanque'; r.tipo := 'entrada'; r.sinal := 1; r.local := 'dl1'; r.data := pneus.est_hoje() - 10; r.fornecedor := 'df4'; r.nota := '1002'; r.por := 'Demo'; r.papel := 'gestor';
+  r.id := 'demo-tq-1'; r.produto := 'de11'; r.quantidade := 9000; r.custo := 5.92; perform pneus.est_lanca(r); r.id := 'demo-tq-2'; r.produto := 'de12'; r.quantidade := 900; r.custo := 3.10; r.total := null; perform pneus.est_lanca(r);
+  update frota.parametros set valor = '{"diesel": "de11", "arla": "de12", "local": "dl1", "setor": "ds3"}' where nome = 'tanque';
+  insert into frota.preventiva_execucoes select o.id_os, o.id_plano, o.id_veiculo, case when hashtext(o.id_veiculo || o.id_plano) % 4 = 0 then frota.dia(o.concluida_em) - 6 end, frota.dia(o.concluida_em) from frota.os o where o.id_plano is not null and o.status = 'Encerrada' on conflict do nothing; -- uma parte feita com atraso
+end $$;
+-- [fim do complemento]
 select frota.verificar_vencimentos();
 update frota.usuarios_perfis set pin_resumo = extensions.crypt('1234', extensions.gen_salt('bf', 6)); -- PIN de todos na demonstração: 1234
 update frota.parametros set valor = 'true' where nome in ('em_uso', 'demonstracao');
