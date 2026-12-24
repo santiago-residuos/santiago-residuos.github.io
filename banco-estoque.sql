@@ -103,22 +103,14 @@ create table if not exists pneus.est_epi_baixas (         -- EPI que saiu de uso
   primary key (mov, por_mov)
 );
 
--- centros de custo: cada produto tem o seu; a categoria guarda o centro padrão dos produtos dela
+-- centros de custo: escolhidos na saída; cada movimento de saída guarda o seu
 create table if not exists pneus.est_centros (
   id text primary key check (id ~ '^[A-Za-z0-9_-]{1,80}$'),
   nome text not null, descricao text, tipo text, ativo boolean not null default true, criado_em timestamptz not null default clock_timestamp(), alterado timestamptz not null default clock_timestamp()
 );
 create unique index if not exists est_centros_unico on pneus.est_centros (pneus.est_chave(nome));
-create table if not exists pneus.est_categorias (
-  id text primary key, nome text not null, centro text references pneus.est_centros (id), alterado timestamptz not null default clock_timestamp()  -- id: 'g' + md5 da chave do nome
-);
-create index if not exists est_categorias_centro on pneus.est_categorias (centro);
-alter table pneus.est_produtos add column if not exists centro text references pneus.est_centros (id);
-alter table pneus.est_movimentos add column if not exists centro text references pneus.est_centros (id); -- o que valia no dia do lançamento
-create index if not exists est_produtos_centro on pneus.est_produtos (centro);
+alter table pneus.est_movimentos add column if not exists centro text references pneus.est_centros (id);
 create index if not exists est_movimentos_centro on pneus.est_movimentos (centro);
-create or replace function pneus.est_centro_de(categoria text) returns text language sql stable set search_path = '' as $$ select x.centro from pneus.est_categorias x where x.id = 'g' || md5(pneus.est_chave(categoria)) $$;
-
 create or replace function pneus.est_imutavel() returns trigger language plpgsql set search_path = '' as $$
 begin raise exception 'Registro permanente: % não aceita alteração nem exclusão.', tg_table_name; end $$;
 do $$ declare t text; begin
@@ -127,7 +119,7 @@ do $$ declare t text; begin
     execute format('create trigger imutavel before update or delete on pneus.%I for each row execute function pneus.est_imutavel()', t);
     execute format('create trigger imutavel_t before truncate on pneus.%I for each statement execute function pneus.est_imutavel()', t);
   end loop;
-  foreach t in array array['est_locais', 'est_fornecedores', 'est_clientes', 'est_produtos', 'est_saldos', 'est_movimentos', 'est_auditoria', 'est_colaboradores', 'est_epi_baixas', 'est_centros', 'est_categorias'] loop
+  foreach t in array array['est_locais', 'est_fornecedores', 'est_clientes', 'est_produtos', 'est_saldos', 'est_movimentos', 'est_auditoria', 'est_colaboradores', 'est_epi_baixas', 'est_centros'] loop
     execute format('alter table pneus.%I enable row level security', t);
   end loop;
 end $$;
@@ -163,7 +155,6 @@ begin
     'fornecedores', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_fornecedores x where p = 'gestor' and x.alterado > d), '[]'::jsonb),
     'colaboradores', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_colaboradores x where p = 'gestor' and x.alterado > d), '[]'::jsonb),
     'centros', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_centros x where x.alterado > d), '[]'::jsonb),
-    'categorias', coalesce((select jsonb_agg(to_jsonb(x)) from pneus.est_categorias x where p = 'gestor' and x.alterado > d), '[]'::jsonb),
     'baixas', coalesce((select jsonb_agg(to_jsonb(x)) from pneus.est_epi_baixas x where p = 'gestor' and x.criado_em > d), '[]'::jsonb),
     'clientes', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_clientes x where p = 'gestor' and x.alterado > d), '[]'::jsonb),
     'movimentos', coalesce((select jsonb_agg(jsonb_strip_nulls(to_jsonb(x) - 'colecao' - 'base') order by x.n) from pneus.est_movimentos x where p = 'gestor' and x.criado_em > d), '[]'::jsonb));
@@ -178,7 +169,6 @@ language sql stable security definer set search_path = '' as $$
     'fornecedores', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_fornecedores x where x.alterado >= ini), '[]'::jsonb),
     'colaboradores', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_colaboradores x where x.alterado >= ini), '[]'::jsonb),
     'centros', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_centros x where x.alterado >= ini), '[]'::jsonb),
-    'categorias', coalesce((select jsonb_agg(to_jsonb(x)) from pneus.est_categorias x where x.alterado >= ini), '[]'::jsonb),
     'baixas', coalesce((select jsonb_agg(to_jsonb(x)) from pneus.est_epi_baixas x where x.criado_em >= ini), '[]'::jsonb),
     'clientes', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em') from pneus.est_clientes x where x.alterado >= ini), '[]'::jsonb),
     'movimentos', coalesce((select jsonb_agg(jsonb_strip_nulls(to_jsonb(x) - 'colecao' - 'base') order by x.n) from pneus.est_movimentos x where x.criado_em >= ini), '[]'::jsonb))
@@ -196,7 +186,7 @@ begin
   insert into pneus.est_saldos (produto, local) values (r.produto, r.local) on conflict do nothing;
   select x.quantidade into s from pneus.est_saldos x where x.produto = r.produto and x.local = r.local for update;
   if r.sinal = -1 and s < r.quantidade then raise exception 'saldo' using errcode = 'P0001', detail = jsonb_build_object('nome', pr.nome, 'unidade', pr.unidade, 'saldo', trim_scale(s), 'pedido', trim_scale(r.quantidade))::text; end if;
-  r.centro := coalesce(r.centro, pr.centro); r.custo := coalesce(r.custo, pr.medio); r.total := round(r.quantidade * r.custo, 4); novo := pr.saldo + r.sinal * r.quantidade;
+  r.custo := coalesce(r.custo, pr.medio); r.total := round(r.quantidade * r.custo, 4); novo := pr.saldo + r.sinal * r.quantidade;
   r.saldo_antes := pr.saldo; r.medio_antes := pr.medio; r.saldo_depois := novo;
   r.medio_depois := case when r.sinal = 1 then round((pr.saldo * pr.medio + r.quantidade * r.custo) / novo, 6)
     when r.tipo = 'estorno' and novo > 0 then greatest(0, round((pr.saldo * pr.medio - r.quantidade * r.custo) / novo, 6)) else pr.medio end;
@@ -239,8 +229,8 @@ begin
     if not exists (select from pneus.est_clientes x where x.id = b.cliente and x.ativo) then return jsonb_build_object('erro', 'cliente'); end if;
     if length(coalesce(b.responsavel, '')) < 3 then return jsonb_build_object('erro', 'responsavel'); end if;
     if b.veiculo is not null and not exists (select from pneus.docs x where x.colecao = 'veiculos' and x.id = b.veiculo) then return jsonb_build_object('erro', 'veiculo'); end if;
-    b.centro := nullif(cab->>'centro', ''); -- vazio: o do cadastro de cada produto
-    if b.centro is not null and not exists (select from pneus.est_centros x where x.id = b.centro and x.ativo) then return jsonb_build_object('erro', 'centro'); end if;
+    b.centro := nullif(cab->>'centro', '');
+    if not exists (select from pneus.est_centros x where x.id = b.centro and x.ativo) then return jsonb_build_object('erro', 'centro'); end if;
     if b.veiculo is not null and b.os is null then return jsonb_build_object('erro', 'os'); end if;
     if exists (select from pneus.est_produtos x where x.id in (select y->>'produto' from jsonb_array_elements(itens) y) and pneus.est_epi(x.categoria)) then -- EPI só sai para uma pessoa identificada
       if not exists (select from pneus.est_colaboradores x where x.id = colab and x.ativo) then return jsonb_build_object('erro', 'colaborador'); end if;
@@ -321,31 +311,6 @@ begin
   perform pneus.est_avisa(); return pneus.est_volta(ini);
 end $$;
 
--- centro de custo por categoria: vale para os produtos sem centro e para os que seguiam o centro anterior da categoria; todos = true troca também as exceções
-create or replace function public.centro_categorias(chave text, itens jsonb, todos boolean, usuario text) returns jsonb
-language plpgsql security definer set search_path = '' as $$
-#variable_conflict use_variable
-declare p text := pneus.papel_de(chave); quem text := pneus.est_quem(usuario); ini timestamptz := clock_timestamp(); i jsonb; c text; z text; k text; velho text;
-begin
-  if p is null then return jsonb_build_object('erro', 'chave'); end if;
-  if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
-  if quem is null then return jsonb_build_object('erro', 'usuario'); end if;
-  if jsonb_typeof(itens) is distinct from 'array' or jsonb_array_length(itens) not between 1 and 500 then return jsonb_build_object('erro', 'dados'); end if;
-  if exists (select from jsonb_array_elements(itens) y where pneus.est_txt(y->>'categoria') is null) then return jsonb_build_object('erro', 'dados'); end if;
-  if exists (select from jsonb_array_elements(itens) y where not exists (select from pneus.est_centros x where x.id = y->>'centro' and x.ativo)) then return jsonb_build_object('erro', 'centro'); end if;
-  perform pg_advisory_xact_lock(740023);
-  for i in select y from jsonb_array_elements(itens) y loop
-    c := pneus.est_txt(i->>'categoria'); z := i->>'centro'; k := 'g' || md5(pneus.est_chave(c)); velho := null;
-    select x.centro into velho from pneus.est_categorias x where x.id = k;
-    insert into pneus.est_categorias (id, nome, centro) values (k, c, z) on conflict (id) do update set nome = excluded.nome, centro = excluded.centro, alterado = clock_timestamp();
-    if velho is distinct from z then insert into pneus.est_auditoria (tabela, item, nome, acao, antes, depois, por, papel) values ('categorias', k, c, 'centro da categoria', jsonb_build_object('centro', velho), jsonb_build_object('centro', z), quem, p); end if;
-    with a as (select x.id, x.nome, x.centro from pneus.est_produtos x where pneus.est_chave(x.categoria) = pneus.est_chave(c) and x.centro is distinct from z and (coalesce(todos, false) or x.centro is null or x.centro = velho) order by x.id for update),
-      u as (update pneus.est_produtos x set centro = z, alterado = clock_timestamp() from a where x.id = a.id returning x.id)
-    insert into pneus.est_auditoria (tabela, item, nome, acao, antes, depois, por, papel) select 'produtos', a.id, a.nome, 'alterado', jsonb_build_object('centro', a.centro), jsonb_build_object('centro', z), quem, p from a join u using (id);
-  end loop;
-  perform pneus.est_avisa(); return pneus.est_volta(ini);
-end $$;
-
 -- próximo código automático: a planilha tem a coluna Código, mas vazia
 create or replace function pneus.est_codigo() returns text language sql volatile security definer set search_path = '' as $$
   select case when n < 10000 then lpad(n::text, 4, '0') else n::text end from (select coalesce(max(codigo::bigint), 0) + 1 n from pneus.est_produtos where codigo ~ '^\d{1,9}$') x
@@ -357,7 +322,7 @@ language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_variable
 declare
   p text := pneus.papel_de(chave); quem text := pneus.est_quem(usuario); ini timestamptz := clock_timestamp(); i jsonb; a jsonb; n jsonb; k text; nome text; x jsonb; c text; m text; det text;
-  campos text[] := case tabela when 'produtos' then array['codigo', 'nome', 'unidade', 'categoria', 'endereco', 'ca', 'centro'] when 'centros' then array['nome', 'descricao', 'tipo'] when 'colaboradores' then array['nome', 'matricula', 'funcao', 'setor', 'admissao', 'treino', 'instrutor', 'riscos', 'tam_calcado', 'tam_luva', 'tam_roupa', 'obs'] when 'fornecedores' then array['empresa', 'codigo', 'email', 'endereco', 'fone'] when 'clientes' then array['setor', 'codigo', 'responsavel', 'endereco', 'fone'] when 'locais' then array['local', 'responsavel'] end;
+  campos text[] := case tabela when 'produtos' then array['codigo', 'nome', 'unidade', 'categoria', 'endereco', 'ca'] when 'centros' then array['nome', 'descricao', 'tipo'] when 'colaboradores' then array['nome', 'matricula', 'funcao', 'setor', 'admissao', 'treino', 'instrutor', 'riscos', 'tam_calcado', 'tam_luva', 'tam_roupa', 'obs'] when 'fornecedores' then array['empresa', 'codigo', 'email', 'endereco', 'fone'] when 'clientes' then array['setor', 'codigo', 'responsavel', 'endereco', 'fone'] when 'locais' then array['local', 'responsavel'] end;
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
@@ -380,8 +345,6 @@ begin
           n := n || jsonb_build_object('troca', (i->>'troca')::int); end if;
         n := n || jsonb_build_object('unidade', upper(n->>'unidade'), 'codigo', upper(coalesce(n->>'codigo', case when a is null then pneus.est_codigo() end)));
         if n->>'codigo' is null or n->>'codigo' !~ '^[A-Z0-9./_-]{1,30}$' then raise exception 'codigo' using errcode = 'P0001'; end if;
-        if n->>'centro' is null and a is null then n := n || jsonb_build_object('centro', pneus.est_centro_de(n->>'categoria')); end if;
-        if n->>'centro' is null and (a is null or i ? 'centro') or n->>'centro' is distinct from a->>'centro' and not exists (select from pneus.est_centros z where z.id = n->>'centro' and z.ativo) then raise exception 'centro' using errcode = 'P0001'; end if;
         if n->>'unidade' is null then raise exception 'unidade' using errcode = 'P0001'; end if;
         if a is not null and not (n->>'ativo')::boolean and (a->>'saldo')::numeric > 0 then raise exception 'com_saldo' using errcode = 'P0001'; end if;
       end if;
@@ -391,8 +354,8 @@ begin
       if n = a then continue; end if;
       begin
         if tabela = 'produtos' then
-          insert into pneus.est_produtos (id, codigo, nome, unidade, minimo, categoria, endereco, ca, troca, centro, ativo, criado_por) values (k, n->>'codigo', nome, n->>'unidade', (n->>'minimo')::numeric, n->>'categoria', n->>'endereco', n->>'ca', (n->>'troca')::int, n->>'centro', (n->>'ativo')::boolean, quem)
-          on conflict (id) do update set codigo = excluded.codigo, nome = excluded.nome, unidade = excluded.unidade, minimo = excluded.minimo, categoria = excluded.categoria, endereco = excluded.endereco, ca = excluded.ca, troca = excluded.troca, centro = excluded.centro, ativo = excluded.ativo, alterado = clock_timestamp();
+          insert into pneus.est_produtos (id, codigo, nome, unidade, minimo, categoria, endereco, ca, troca, ativo, criado_por) values (k, n->>'codigo', nome, n->>'unidade', (n->>'minimo')::numeric, n->>'categoria', n->>'endereco', n->>'ca', (n->>'troca')::int, (n->>'ativo')::boolean, quem)
+          on conflict (id) do update set codigo = excluded.codigo, nome = excluded.nome, unidade = excluded.unidade, minimo = excluded.minimo, categoria = excluded.categoria, endereco = excluded.endereco, ca = excluded.ca, troca = excluded.troca, ativo = excluded.ativo, alterado = clock_timestamp();
         elsif tabela = 'colaboradores' then
           insert into pneus.est_colaboradores (id, nome, matricula, funcao, setor, admissao, treino, instrutor, riscos, tam_calcado, tam_luva, tam_roupa, obs, ativo)
           values (k, nome, n->>'matricula', n->>'funcao', n->>'setor', (n->>'admissao')::date, (n->>'treino')::date, n->>'instrutor', n->>'riscos', n->>'tam_calcado', n->>'tam_luva', n->>'tam_roupa', n->>'obs', (n->>'ativo')::boolean)
@@ -468,7 +431,7 @@ begin
       if j is null then
         if pneus.est_txt(i->>'unidade') is null then raise exception 'unidade' using errcode = 'P0001', detail = jsonb_build_object('nome', i->>'nome')::text; end if;
         eid := 'p' || md5(pneus.est_chave(i->>'nome'));
-        begin insert into pneus.est_produtos (id, codigo, nome, unidade, minimo, categoria, endereco, centro, criado_por) values (eid, upper(coalesce(pneus.est_txt(i->>'codigo', 30), pneus.est_codigo())), regexp_replace(pneus.est_txt(i->>'nome'), '\s+', ' ', 'g'), upper(pneus.est_txt(i->>'unidade', 10)), pneus.est_num(i->>'minimo'), pneus.est_txt(i->>'categoria', 60), pneus.est_txt(i->>'endereco', 60), pneus.est_centro_de(i->>'categoria'), quem);
+        begin insert into pneus.est_produtos (id, codigo, nome, unidade, minimo, categoria, endereco, criado_por) values (eid, upper(coalesce(pneus.est_txt(i->>'codigo', 30), pneus.est_codigo())), regexp_replace(pneus.est_txt(i->>'nome'), '\s+', ' ', 'g'), upper(pneus.est_txt(i->>'unidade', 10)), pneus.est_num(i->>'minimo'), pneus.est_txt(i->>'categoria', 60), pneus.est_txt(i->>'endereco', 60), quem);
         exception when unique_violation then raise exception 'codigo_repetido' using errcode = 'P0001', detail = jsonb_build_object('nome', i->>'codigo')::text; end;
         cont := jsonb_set(cont, '{produtos}', to_jsonb((cont->>'produtos')::int + 1)); insert into pneus.est_auditoria (tabela, item, nome, acao, depois, por, papel) select 'produtos', x.id, x.nome, 'importado da planilha', jsonb_strip_nulls(jsonb_build_object('codigo', x.codigo, 'nome', x.nome, 'unidade', x.unidade, 'minimo', x.minimo, 'categoria', x.categoria, 'endereco', x.endereco)), quem, p from pneus.est_produtos x where x.id = eid;
       elsif (j->>'minimo' is null and pneus.est_num(i->>'minimo') is not null) or (j->>'categoria' is null and pneus.est_txt(i->>'categoria') is not null) or (j->>'endereco' is null and pneus.est_txt(i->>'endereco') is not null) then
@@ -523,7 +486,7 @@ end $$;
 revoke all on all functions in schema pneus from public;
 revoke all on all tables in schema pneus from public;
 do $$ declare f text; begin
-  foreach f in array array['ler_estoque(text, timestamptz)', 'movimentar_estoque(text, text, text, jsonb, jsonb, text)', 'estornar_estoque(text, text, text, text)', 'gravar_estoque(text, text, jsonb, text)', 'checar_estoque(text, text, text, text)', 'importar_estoque(text, jsonb, text)', 'auditoria_estoque(text, bigint, text)', 'encerrar_epi(text, text, text, text)', 'centro_categorias(text, jsonb, boolean, text)'] loop
+  foreach f in array array['ler_estoque(text, timestamptz)', 'movimentar_estoque(text, text, text, jsonb, jsonb, text)', 'estornar_estoque(text, text, text, text)', 'gravar_estoque(text, text, jsonb, text)', 'checar_estoque(text, text, text, text)', 'importar_estoque(text, jsonb, text)', 'auditoria_estoque(text, bigint, text)', 'encerrar_epi(text, text, text, text)'] loop
     execute 'revoke all on function public.' || f || ' from public';
     if exists (select from pg_roles where rolname = 'anon') then execute 'grant execute on function public.' || f || ' to anon, authenticated'; end if;
   end loop;
