@@ -722,7 +722,7 @@ begin
   if exists (select from frota.os) or exists (select from frota.abastecimentos) or exists (select from frota.checklists_diarios) or exists (select from frota.pneu_movimentacoes where tipo <> 'Implantação') or exists (select from frota.plano_veiculo) or exists (select from frota.contadores_leitura where origem not in ('implantacao', 'lavagem')) then
     perform frota.falha('O módulo já está em uso. A migração não pode ser refeita.'); end if;
   perform set_config('frota.migrando', '1', true);
-  delete from frota.pneu_calibracoes; delete from frota.pneu_inspecoes_sulco; delete from frota.pneu_movimentacoes; delete from frota.pneus; delete from frota.contadores_leitura; delete from frota.veiculo_documentos; delete from frota.veiculos;
+  delete from frota.pneu_calibracoes where true; delete from frota.pneu_inspecoes_sulco where true; delete from frota.pneu_movimentacoes where true; delete from frota.pneus where true; delete from frota.contadores_leitura where true; delete from frota.veiculo_documentos where true; delete from frota.veiculos where true;
   if c is not null then -- limites já usados na Borracharia; pressão e vidas seguem os valores aprovados na Fase 1
     update frota.pneu_parametros_modelo y set sulco_retirada = (c->>'retirada')::numeric, sulco_atencao = (c->>'atencao')::numeric, sulco_dif_geminado = (c->>'difDuplo')::numeric, dias_calibracao = (c->>'diasInsp')::int, sulco_novo = (c->>'sulcoRecap')::numeric where y.id_parametro = 'geral' and (c->>'atencao')::numeric > (c->>'retirada')::numeric and (c->>'retirada')::numeric >= 1.6;
   end if;
