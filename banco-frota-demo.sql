@@ -156,6 +156,6 @@ end $$;
 -- [fim do complemento]
 select frota.verificar_vencimentos();
 update frota.usuarios_perfis set pin_resumo = extensions.crypt('1234', extensions.gen_salt('bf', 6)); -- PIN de todos na demonstração: 1234
-update frota.parametros set valor = 'true' where nome in ('em_uso', 'demonstracao');
+update frota.parametros set valor = 'true' where nome in ('em_uso', 'demonstracao'); select frota.espelha_tudo();
 drop function frota.demo_t(int, numeric); drop function frota.demo_causa(text); drop function frota.demo_fecha(text, timestamptz, numeric, text, numeric, text);
 commit;

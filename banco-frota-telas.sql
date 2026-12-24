@@ -5,6 +5,9 @@ create or replace function frota.liga(n text) returns boolean language sql stabl
 create or replace function frota.ve_custo() returns boolean language sql stable set search_path = '' as $$ select frota.sou(array['Gestor / Engenheiro de Frota', 'PCM']) $$;
 
 -- ===== Ponte com os módulos que já existem (Lavagens e Estoque leem o veículo em pneus.docs) =====
+create or replace function frota.psi_veiculo(v text, frente boolean) returns numeric language sql stable set search_path = '' as $$ -- pressão recomendada na frente ou atrás: a dos pneus montados, a da posição ou a geral
+  select coalesce(max(frota.alvo_psi(v, l.posicao, m.id_pneu)), max(l.psi_alvo), (select case when frente then g.psi_direcional else g.psi_tracao end from frota.pneu_parametros_modelo g where g.id_parametro = 'geral'))
+  from frota.veiculo_posicoes_layout l left join frota.pneu_movimentacoes m on m.id_veiculo = v and m.posicao = l.posicao and m.data_saida is null where l.id_veiculo = v and l.funcao <> 'Estepe' and (l.funcao = 'Direcional') = frente $$;
 create or replace function frota.espelha(v text) returns void language plpgsql security definer set search_path = '' as $$
 declare x frota.veiculos; a jsonb; k record; n jsonb; lg jsonb;
 begin
@@ -12,8 +15,9 @@ begin
   select * into x from frota.veiculos y where y.id_veiculo = v; if not found then return; end if;
   select d.dados into a from pneus.docs d where d.colecao = 'veiculos' and d.id = v; select * into k from frota.vw_contador_atual y where y.id_veiculo = v;
   lg := case when jsonb_typeof(a->'log') = 'array' then a->'log' else '[]' end;
+  if lg = '[]' then lg := coalesce((select jsonb_agg(jsonb_build_object('d', z.d, 'odo', z.o) order by z.d) from (select frota.dia(c.data_hora) d, trim_scale(max(c.odometro_km)) o from frota.contadores_leitura c where c.id_veiculo = v and c.anulada_em is null and c.odometro_km is not null group by 1 order by 1 desc limit 120) z), '[]'); end if;
   if k.odometro_km is not null then lg := coalesce((select jsonb_agg(e order by e->>'d') from (select e from jsonb_array_elements(lg) e where e->>'d' < frota.dia(k.km_em)::text order by e->>'d' desc limit 119) z), '[]') || jsonb_build_object('d', frota.dia(k.km_em), 'odo', trim_scale(k.odometro_km)); end if;
-  n := coalesce(a, '{}') || jsonb_strip_nulls(jsonb_build_object('id', v, 'odo', trim_scale(k.odometro_km), 'hor', trim_scale(k.horimetro_h), 'ano', concat_ws('/', x.ano_fabricacao, x.ano_modelo)))
+  n := coalesce(a, '{}') || jsonb_strip_nulls(jsonb_build_object('id', v, 'psiD', trim_scale(frota.psi_veiculo(v, true)), 'psiT', trim_scale(frota.psi_veiculo(v, false)), 'odo', trim_scale(k.odometro_km), 'hor', trim_scale(k.horimetro_h), 'ano', concat_ws('/', x.ano_fabricacao, x.ano_modelo)))
     || jsonb_build_object('frota', x.prefixo, 'placa', coalesce(x.placa, ''), 'tipo', coalesce(x.tipo, ''), 'marca', coalesce(x.marca, ''), 'modelo', coalesce(x.modelo, ''), 'unid', coalesce(x.unidade, ''), 'estepes', coalesce((x.outros->>'estepes')::int, 0), 'log', lg,
       'layout', case x.eixos when '4x2 simples' then 'leve' when '4x2' then 'toco' when '6x2' then 'truck' when '6x4' then 'truck' when 'Implemento 2 eixos' then 'semi2' when 'Implemento 3 eixos' then 'semi3' else 'bitruck' end,
       'ficha', coalesce(a->'ficha', '{}') || jsonb_strip_nulls(jsonb_build_object('chassi', x.chassi, 'renavam', x.renavam)));
@@ -23,9 +27,90 @@ begin
   insert into pneus.docs as t (colecao, id, dados, alterado) values ('veiculos', v, n, clock_timestamp()) on conflict on constraint docs_pkey do update set dados = excluded.dados, alterado = excluded.alterado;
   perform set_config('frota.ponte', '', true);
 end $$;
-create or replace function frota.tg_espelha() returns trigger language plpgsql security definer set search_path = '' as $$ begin perform frota.espelha(new.id_veiculo); return null; end $$;
+create or replace function frota.tg_espelha() returns trigger language plpgsql security definer set search_path = '' as $$
+declare p text;
+begin
+  perform frota.espelha(new.id_veiculo);
+  if tg_table_name = 'contadores_leitura' then for p in select m.id_pneu from frota.pneu_movimentacoes m where m.id_veiculo = new.id_veiculo and m.data_saida is null loop perform frota.espelha_pneu(p); end loop; end if;
+  return null;
+end $$;
 create or replace trigger y_espelha after insert or update on frota.veiculos for each row execute function frota.tg_espelha();
 create or replace trigger y_espelha after insert or update on frota.contadores_leitura for each row execute function frota.tg_espelha();
+create or replace trigger y_espelha after update of psi_alvo on frota.veiculo_posicoes_layout for each row execute function frota.tg_espelha();
+
+-- As telas da Borracharia leem pneus.docs. Depois de colocar em uso, cada pneu continua com o histórico antigo e recebe o que o módulo lança (marca f = veio daqui, refeito a cada mudança).
+create or replace function frota.posicao_antiga(v text, p text) returns text language sql stable set search_path = '' as $$
+  select case when l.funcao = 'Estepe' then case when p = 'EST' then 'EST1' else p end else l.eixo || left(l.lado, 1) || case l.rodado when 'Simples' then '' else left(l.rodado, 1) end end from frota.veiculo_posicoes_layout l where l.id_veiculo = v and l.posicao = p $$;
+create or replace function frota.km_pneu_em(p text, em timestamptz) returns numeric language sql stable set search_path = '' as $$ -- km da carcaça em uma data
+  select round(q.km_anterior + coalesce((select sum(greatest(0, case when m.data_saida <= em then m.km_saida else (select x.km_total from frota.contadores_leitura x where x.id_veiculo = m.id_veiculo and x.anulada_em is null and x.km_total is not null and x.data_hora <= em order by x.data_hora desc limit 1) end - m.km_entrada))
+    from frota.pneu_movimentacoes m where m.id_pneu = p and m.roda and m.data_entrada <= em), 0)) from frota.pneus q where q.id_pneu = p $$;
+create or replace function frota.espelha_pneu(i text) returns void language plpgsql security definer set search_path = '' as $$
+declare p frota.pneus; a jsonb; n jsonb; k record; z frota.pneu_vidas; s frota.pneu_sucateamentos; ev jsonb; rd jsonb; st text; velho boolean; vn text;
+begin
+  if not frota.liga('em_uso') or frota.eu('migrando') = '1' then return; end if;
+  select d.dados into a from pneus.docs d where d.colecao = 'pneus' and d.id = i; select * into p from frota.pneus x where x.id_pneu = i;
+  if p.id_pneu is not null and p.ativo then
+    select * into k from frota.vw_pneu_km x where x.id_pneu = i; select * into z from frota.pneu_vidas x where x.id_pneu = i and x.vida = p.vida_atual;
+    ev := coalesce((select jsonb_agg(case when e->>'t' = 'compra' then e || jsonb_build_object('c', p.valor_compra) else e end) from jsonb_array_elements(case when jsonb_typeof(a->'ev') = 'array' then a->'ev' end) e where not e ? 'f'), '[]');
+    rd := coalesce((select jsonb_agg(e) from jsonb_array_elements(case when jsonb_typeof(a->'rd') = 'array' then a->'rd' end) e where not e ? 'f'), '[]'); velho := ev @> '[{"t": "compra"}]';
+    select jsonb_agg(jsonb_build_object('d', q.d::text, 't', q.t, 'c', trim_scale(coalesce(q.c, 0)), 'n', coalesce(q.n, '')) || case when q.f then '{"f": 1}' else '{}'::jsonb end order by q.d, q.f, q.o) into ev from (
+      select (e->>'d')::date d, e->>'t' t, (e->>'c')::numeric c, e->>'n' n, false f, to_timestamp(o) o from jsonb_array_elements(ev) with ordinality y(e, o)
+      union all select coalesce(p.data_compra, frota.dia(p.criado_em)), 'compra', p.valor_compra, null, true, '-infinity' where not velho
+      union all select frota.dia(m.data_entrada), case m.tipo when 'Rodízio' then 'rodízio' else 'montagem' end, 0, concat_ws(', ', v.prefixo, m.posicao), true, m.data_entrada from frota.pneu_movimentacoes m left join frota.veiculos v using (id_veiculo) where m.id_pneu = i and m.tipo <> 'Implantação'
+      union all select frota.dia(m.data_saida), case m.destino when 'Estoque' then 'retirada' when 'Recapagem' then 'envio' else 'manutenção' end, 0, concat_ws('. ', nullif(m.motivo_saida, ''), concat_ws(', ', v.prefixo, m.posicao)), true, m.data_saida from frota.pneu_movimentacoes m left join frota.veiculos v using (id_veiculo) where m.id_pneu = i and m.destino not in ('Outra posição', 'Outro veículo')
+      union all select c.data, case when c.tipo = 'Vulcanização' then 'vulcanização' else 'conserto' end, c.custo, concat_ws('. ', c.tipo, c.observacao), true, c.data + interval '1 day' from frota.pneu_consertos c where c.id_pneu = i
+      union all select l.data_envio, 'envio', 0, 'Lote ' || l.numero, true, l.data_envio + interval '1 day' from frota.pneu_recapagens_itens r join frota.pneu_recapagens_lotes l using (id_lote) where r.id_pneu = i
+      union all select r.data_retorno, case r.resultado when 'Aprovada' then 'recapagem' else 'manutenção' end, case r.resultado when 'Aprovada' then r.custo end, case r.resultado when 'Aprovada' then r.vida_enviada || 'ª recapagem' else 'Recusado na recapagem. ' || r.motivo_recusa end, true, r.data_retorno + interval '1 day 1 second' from frota.pneu_recapagens_itens r where r.id_pneu = i and r.resultado is not null
+      union all select y.data, 'descarte', 0, y.motivo, true, y.data + interval '2 days' from frota.pneu_sucateamentos y where y.id_pneu = i and y.status = 'Aprovado') q;
+    select jsonb_agg(q.x || case when q.f then '{"f": 1}' else '{}'::jsonb end order by q.x->>'d', (q.x->>'km')::numeric, q.f, q.o) into rd from (
+      select e x, false f, to_timestamp(o) o from jsonb_array_elements(rd) with ordinality y(e, o)
+      union all select jsonb_strip_nulls(jsonb_build_object('d', coalesce(p.data_compra, frota.dia(p.criado_em)), 'km', round(p.km_anterior), 'tread', trim_scale((select x.sulco_inicial from frota.pneu_vidas x where x.id_pneu = i order by x.vida limit 1)))), true, '-infinity' where rd = '[]'
+      union all select jsonb_build_object('d', r.data_retorno, 'km', frota.km_pneu_em(i, (r.data_retorno + time '12:00') at time zone 'America/Sao_Paulo'), 'tread', trim_scale(r.sulco_inicial)), true, r.data_retorno from frota.pneu_recapagens_itens r where r.id_pneu = i and r.resultado = 'Aprovada'
+      union all select * from (select jsonb_strip_nulls(jsonb_build_object('d', frota.dia(x.data_hora), 'km', frota.km_pneu_em(i, x.data_hora), 'tread', trim_scale(x.menor), 'v', x.id_veiculo, 'p', frota.posicao_antiga(x.id_veiculo, x.posicao), 'i', case when x.id_veiculo is not null then 1 end)), true, x.data_hora from frota.pneu_inspecoes_sulco x where x.id_pneu = i and x.origem = 'inspecao' order by x.data_hora desc limit 60) y
+      union all select * from (select jsonb_build_object('d', frota.dia(x.data_hora), 'km', frota.km_pneu_em(i, x.data_hora), 'psi', trim_scale(coalesce(x.psi_ajustada, x.psi_encontrada)), 'v', x.id_veiculo, 'p', frota.posicao_antiga(x.id_veiculo, x.posicao), 'i', 1), true, x.data_hora from frota.pneu_calibracoes x where x.id_pneu = i and x.observacao is distinct from 'Implantação' order by x.data_hora desc limit 60) y) q;
+    st := case when p.status = 'Em Uso (Rodando)' then 'montado' when p.status like 'Estoque%' then 'estoque' when p.status = 'Em Recapagem' then 'recapagem' when p.status = 'Sucateado / Descartado' then 'sucata' else 'manutencao' end;
+    n := (coalesce(a, '{}') - 'motivo' - 'desc') || jsonb_build_object('id', i, 'fogo', p.numero_fogo, 'marca', p.marca, 'modelo', coalesce(z.marca_banda, p.modelo, ''), 'medida', p.medida, 'dot', coalesce(p.dot, ''), 'rfid', coalesce(p.qr_code, ''), 'unid', coalesce(p.unidade, ''), 'life', p.vida_atual - 1, 'status', st, 'treadNew', trim_scale(z.sulco_inicial),
+      'km', trim_scale(k.km_total_carcaca), 'lifeKm', trim_scale(k.km_total_carcaca - k.km_parcial_vida), 'vid', k.id_veiculo, 'pos', frota.posicao_antiga(k.id_veiculo, k.posicao), 'odo', (select trim_scale(c.odometro_km) from frota.vw_contador_atual c where c.id_veiculo = k.id_veiculo), 'ev', ev, 'rd', rd);
+    if st = 'sucata' then
+      select * into s from frota.pneu_sucateamentos y where y.id_pneu = i and y.status = 'Aprovado'; select u.nome into vn from frota.usuarios_perfis u where u.id_usuario = s.id_solicitante;
+      n := n || jsonb_strip_nulls(jsonb_build_object('motivo', coalesce(s.motivo, a->>'motivo'), 'desc', case when s.id_pneu is null then a->'desc' else jsonb_build_object('laudo', s.laudo, 'nome', vn, 'd', s.data) end));
+    end if;
+  end if;
+  if n is not distinct from a then return; end if;
+  if n->>'vid' is distinct from a->>'vid' and n->>'vid' is not null then perform frota.espelha(n->>'vid'); end if;
+  perform set_config('frota.ponte', '1', true);
+  insert into pneus.docs as t (colecao, id, dados, alterado) values ('pneus', i, n, clock_timestamp()) on conflict on constraint docs_pkey do update set dados = excluded.dados, alterado = excluded.alterado;
+  perform set_config('frota.ponte', '', true);
+end $$;
+create or replace function frota.tg_espelha_pneu() returns trigger language plpgsql security definer set search_path = '' as $$ begin perform frota.espelha_pneu(case when tg_op = 'DELETE' then old.id_pneu else new.id_pneu end); return null; end $$;
+do $$ declare t text; begin
+  foreach t in array array['pneus', 'pneu_vidas', 'pneu_movimentacoes', 'pneu_inspecoes_sulco', 'pneu_calibracoes', 'pneu_consertos', 'pneu_recapagens_itens', 'pneu_sucateamentos'] loop
+    execute format('drop trigger if exists y_espelha on frota.%I', t); -- no fim da gravação, quando todas as linhas do lançamento já estão prontas
+    execute format('create constraint trigger y_espelha after insert or update or delete on frota.%I deferrable initially deferred for each row execute function frota.tg_espelha_pneu()', t); end loop;
+end $$;
+-- limites dos pneus: valem os do módulo; preços e mínimo legal continuam nos Ajustes da Borracharia
+create or replace function frota.espelha_limites() returns void language plpgsql security definer set search_path = '' as $$
+declare g frota.pneu_parametros_modelo; n jsonb;
+begin
+  if not frota.liga('em_uso') then return; end if; select * into g from frota.pneu_parametros_modelo x where x.id_parametro = 'geral';
+  n := jsonb_strip_nulls(jsonb_build_object('retirada', trim_scale(g.sulco_retirada), 'atencao', trim_scale(g.sulco_atencao), 'difDuplo', trim_scale(g.sulco_dif_geminado), 'tolPsi', trim_scale(g.psi_tolerancia_pct), 'tolPsiCrit', trim_scale(g.psi_critico_pct), 'diasInsp', g.dias_calibracao, 'maxRecap', g.limite_vidas - 1));
+  insert into pneus.docs as t (colecao, id, dados, alterado) values ('config', 'geral', n, clock_timestamp()) on conflict on constraint docs_pkey do update set dados = coalesce(t.dados, '{}') || excluded.dados, alterado = excluded.alterado where not coalesce(t.dados, '{}') @> excluded.dados;
+  perform frota.espelha(v.id_veiculo) from frota.veiculos v where v.ativo;
+end $$;
+create or replace function frota.espelha_tudo() returns void language plpgsql security definer set search_path = '' as $$ begin perform frota.espelha_limites(); perform frota.espelha_pneu(p.id_pneu) from frota.pneus p; end $$;
+create or replace function frota.tg_limites() returns trigger language plpgsql security definer set search_path = '' as $$ begin perform frota.espelha_limites(); return null; end $$;
+create or replace trigger y_espelha after insert or update on frota.pneu_parametros_modelo for each row when (new.id_parametro = 'geral') execute function frota.tg_limites();
+-- antes de colocar em uso, a Borracharia é o cadastro: a cópia do módulo acompanha o que é lançado lá
+create or replace function frota.acompanha() returns void language plpgsql security definer set search_path = '' as $$
+declare m text;
+begin
+  if frota.liga('em_uso') or frota.liga('demonstracao') then return; end if;
+  m := (select md5(concat_ws('|', max(d.alterado), count(*))) from pneus.docs d where d.colecao in ('veiculos', 'pneus', 'config') and d.dados is not null);
+  if m is not distinct from (select p.valor #>> '{}' from frota.parametros p where p.nome = 'copia_de') then return; end if;
+  if not pg_try_advisory_xact_lock(740032) then return; end if; -- outra tela já está copiando
+  begin perform frota.migrar(); exception when others then raise warning 'cópia da Borracharia: %', sqlerrm; end;
+  insert into frota.parametros as p (nome, valor) values ('copia_de', to_jsonb(m)) on conflict (nome) do update set valor = excluded.valor;
+end $$;
 -- com o módulo em uso, cadastro antigo de pneu e veículo não aceita mudança; a lavagem ainda atualiza o hodômetro dela
 create or replace function frota.tg_docs() returns trigger language plpgsql security definer set search_path = '' as $$
 declare livres text[] := array['odo', 'log', 'hor', 'km'];
@@ -46,16 +131,16 @@ end $$;
 create or replace trigger frota_leitura after update on pneus.lavagens for each row execute function frota.tg_lavagem();
 
 -- ===== Leitura =====
-create or replace function public.frota_ler(chave text, versao text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+create or replace function public.frota_ler(chave text, versao text default null) returns jsonb language plpgsql security definer set search_path = '' set statement_timeout = '18s' as $$
 declare u frota.usuarios_perfis; v text; h text := pneus.est_hoje()::text; c boolean; doc boolean; mot boolean; r jsonb;
 begin
-  u := frota.entrar(chave);
+  u := frota.entrar(chave); if not frota.liga('em_uso') then perform frota.assume(null::frota.usuarios_perfis); perform frota.acompanha(); perform frota.assume(u); end if;
   if frota.liga('em_uso') then update frota.parametros x set valor = to_jsonb(h) where x.nome = 'vencimentos_em' and x.valor <> to_jsonb(h); if found then perform frota.verificar_vencimentos(); end if; end if;
   v := concat_ws('.', (select max(a.id) from frota.audit_log a), (select max(m.n) from pneus.est_movimentos m), h, u.id_usuario, md5(u.perfil || u.alterado));
   if v = versao then return jsonb_build_object('igual', true); end if;
   c := frota.ve_custo(); doc := c; mot := u.perfil = 'Motorista';
   r := jsonb_build_object('v', v, 'eu', jsonb_build_object('id', u.id_usuario, 'nome', u.nome, 'perfil', u.perfil, 'pin', u.pin_resumo is not null), 'em_uso', frota.liga('em_uso'), 'demo', frota.liga('demonstracao'), 'hoje', h, 'custo', c,
-    'par', (select jsonb_object_agg(p.nome, p.valor) from frota.parametros p where p.nome not in ('demo_link', 'vencimentos_em', 'em_uso_desde')),
+    'par', (select jsonb_object_agg(p.nome, p.valor) from frota.parametros p where p.nome not in ('demo_link', 'vencimentos_em', 'em_uso_desde', 'copia_de')),
     'demo_link', case when u.perfil = 'Administrador' then (select p.valor from frota.parametros p where p.nome = 'demo_link') end,
     'veiculos', coalesce((select jsonb_agg((case when doc then to_jsonb(x) else to_jsonb(x) - 'chassi' - 'renavam' - 'outros' - 'motor_numero' end) - 'criado_em' - 'alterado' || jsonb_build_object('estepes', coalesce((x.outros->>'estepes')::int, 0), 'km', k.odometro_km, 'km_total', k.km_total, 'km_em', k.km_em, 'h', k.horimetro_h, 'h_total', k.h_total, 'h_em', k.h_em) order by x.prefixo)
       from frota.veiculos x join frota.vw_contador_atual k using (id_veiculo) where x.ativo), '[]'),
@@ -290,7 +375,7 @@ begin
   when 'falha' then perform frota.exige(plan, 'mudar a árvore de falhas');
     if d ? 'ativo' then update frota.arvore_falhas z set ativo = (d->>'ativo')::boolean where z.id_falha = id and z.id_falha <> 'causa-programada'; else insert into frota.arvore_falhas (id_falha, id_pai, nivel, nome) values (id, nullif(d->>'id_pai', ''), (d->>'nivel')::int, trim(d->>'nome')); r := jsonb_build_object('id', id); end if;
   when 'colocar_em_uso' then perform frota.exige('{}', 'colocar o módulo em uso'); if frota.liga('em_uso') then perform frota.falha('O módulo já está em uso.'); end if;
-    r := frota.migrar(); update frota.parametros z set valor = 'true' where z.nome = 'em_uso'; insert into frota.parametros values ('em_uso_desde', to_jsonb(clock_timestamp())) on conflict (nome) do update set valor = excluded.valor; perform frota.verificar_vencimentos();
+    r := frota.migrar(); update frota.parametros z set valor = 'true' where z.nome = 'em_uso'; insert into frota.parametros values ('em_uso_desde', to_jsonb(clock_timestamp())) on conflict (nome) do update set valor = excluded.valor; perform frota.espelha_tudo(); perform frota.verificar_vencimentos();
   else r := frota.executa_gestao(op, acao, d, em); -- banco-frota-gestao.sql
   end case;
   return r;
@@ -304,7 +389,7 @@ create or replace function frota.traduz(st text, c text, col text) returns text 
   when '23514' then case when c like '%laudo_check' then 'Escreva o laudo com pelo menos 10 letras.' when c like '%inativo%' or c like 'pneus_check%' then 'Explique o motivo (mínimo de 5 letras).' when c like '%dot%' then 'O DOT tem 4 números: semana e ano, como 2325.' when c like 'pneu_inspecoes_sulco%' then 'Meça ao menos 3 pontos do pneu, de 0 a 40 mm.' when c like '%psi%' then 'Confira a pressão digitada.' when c like '%km_l%' then 'O consumo máximo precisa ser maior que o mínimo.' else 'Um dos valores está fora do permitido (' || c || ').' end
   else 'Um dos números ou datas está inválido.' end $$;
 
-create or replace function public.frota_fazer(chave text, id text, acao text, dados jsonb, pin text default null) returns jsonb language plpgsql security definer set search_path = '' as $$
+create or replace function public.frota_fazer(chave text, id text, acao text, dados jsonb, pin text default null) returns jsonb language plpgsql security definer set search_path = '' set statement_timeout = '40s' as $$
 #variable_conflict use_variable
 declare u frota.usuarios_perfis; r jsonb; em timestamptz; c text; col text;
 begin
@@ -359,3 +444,4 @@ do $$ begin
   revoke all on all tables in schema frota from anon, authenticated; revoke all on all functions in schema frota from anon, authenticated;
   grant execute on function public.frota_ler(text, text), public.frota_ver(text, text, text, bigint), public.frota_fazer(text, text, text, jsonb, text), public.frota_sessao(text, text, text) to anon, authenticated;
 exception when undefined_object then null; end $$;
+select frota.espelha_tudo(); -- só age com o módulo em uso

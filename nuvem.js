@@ -1,8 +1,10 @@
 // Liga o sistema ao banco próprio quando ele roda fora do claude.ai.
 // O acesso vem no link (#chave-...), fica guardado no aparelho e some da barra de endereço.
+// Com ?demo no endereço, usa o banco de demonstração e a chave dela, guardada por manutencao/.
+self.DEMO = /[?&]demo\b/.test(location.search) && !!self.BANCO_DEMO; if (self.DEMO) self.BANCO = self.BANCO_DEMO;
 if (!self.claude?.use && self.BANCO?.url) {
   const m = location.hash.match(/^#chave-([a-f0-9]{32})$/); let chave = m?.[1] || '';
-  try { if (chave) localStorage.setItem('pneus-chave', chave); else chave = localStorage.getItem('pneus-chave') || ''; } catch {}
+  try { if (DEMO) chave = localStorage.getItem('frota-demo') || ''; else if (chave) localStorage.setItem('pneus-chave', chave); else chave = localStorage.getItem('pneus-chave') || ''; } catch {}
   if (m) history.replaceState(null, '', location.pathname);
   const falha = (code, message = code) => Object.assign(new Error(message), { code });
   async function rpc(f, corpo) {
@@ -88,7 +90,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   };
   async function abrir() {
     if (!chave) return { semAcesso: true };
-    for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
+    for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { DEMO || localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
     await Promise.all([lPuxa(), ePuxa(), sPuxa(), kPuxa(), fPuxa()]); kLiga(); setInterval(() => document.hidden || fPuxa(), 300000);
     const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); sPuxa(); kPuxa(); } };
     setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
