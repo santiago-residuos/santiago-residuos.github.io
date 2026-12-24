@@ -271,7 +271,8 @@ begin
   if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
   if quem is null then return jsonb_build_object('erro', 'usuario'); end if;
   if length(trim(coalesce(motivo, ''))) < 5 then return jsonb_build_object('erro', 'motivo'); end if;
-  select * into o from pneus.est_movimentos x where x.id = id; if not found or o.tipo = 'estorno' then return jsonb_build_object('erro', 'dados'); end if;
+  select * into o from pneus.est_movimentos x where x.id = id; if not found then return jsonb_build_object('erro', 'dados'); end if;
+  if o.tipo <> 'saida' then return jsonb_build_object('erro', 'so_saida'); end if; -- estornar entrada ou ajuste recalcularia o custo médio
   perform 1 from pneus.est_produtos x where x.id = o.produto for update;
   if exists (select from pneus.est_movimentos x where x.estorna = id) then return jsonb_build_object('erro', 'estornado'); end if;
   r.id := 'x-' || left(id, 80); r.lote := r.id; r.tipo := 'estorno'; r.sinal := -o.sinal; r.produto := o.produto; r.local := o.local; r.data := pneus.est_hoje(); r.quantidade := o.quantidade; r.custo := o.custo;

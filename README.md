@@ -50,7 +50,7 @@ Modelado a partir da planilha CONTROLE DE ESTOQUE. O PostgreSQL foi escolhido po
 | Estoque, Análise de compras, Auxiliar, Gráfico | calculados | | | |
 
 - `est_saldos` guarda o saldo por local com `check (quantidade >= 0)`. `est_lanca` trava o produto (`for update`), confere o saldo, recalcula o custo médio móvel e grava movimento e auditoria na mesma transação.
-- `est_movimentos` e `est_auditoria` recusam `update`, `delete` e `truncate`. Erro se corrige com estorno.
+- `est_movimentos` e `est_auditoria` recusam `update`, `delete` e `truncate`. Só saída pode ser estornada, uma vez, na quantidade e no custo da baixa; entrada e ajuste se corrigem com ajuste de saldo.
 - Situação, como na planilha: saldo abaixo do mínimo é `Abaixo` (Crítico); até 1,3 vez o mínimo é `Limite` (Atenção); acima disso é `OK` (Normal).
 - Tempo real: cada gravação publica um aviso vazio no canal `estoque` do Supabase Realtime, e as telas abertas buscam o que mudou. Sem o canal, a leitura continua a cada 12 segundos.
 - A importação aceita a planilha original e a exportada pelo sistema, é tudo ou nada e pula linhas que já entraram.
