@@ -1,4 +1,4 @@
-// Manutenção e pneus: acesso, leitura, gravação com fila sem internet e cálculos usados pelas telas. As regras valem no banco (banco-frota-regras.sql).
+// Manutenção: acesso, leitura, gravação com fila sem internet e cálculos usados pelas telas. As regras valem no banco (banco-frota-regras.sql).
 const $ = id => document.getElementById(id), main = $('main'), dlg = $('dlg');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const ic = (n, f) => `<span class="i${f ? ' f' : ''}" aria-hidden="true">${n}</span>`;
@@ -28,9 +28,9 @@ const vazio = (i, t, p, b = '') => `<div class="vaz">${ic(i)}<h2>${esc(t)}</h2><
 
 const ADM = 'Administrador', GES = 'Gestor / Engenheiro de Frota', PCM = 'PCM', MEC = 'Mecânico / Técnico', BOR = 'Borracheiro / Técnico de Pneus', ALM = 'Almoxarife', MOT = 'Motorista', PERFIS = [ADM, GES, PCM, MEC, BOR, ALM, MOT];
 let D = null; // retrato dos dados que o perfil pode ver
-const PLAN = [GES, PCM], OFI = [GES, PCM, MEC, BOR], BORR = [GES, PCM, BOR];
+const PLAN = [GES, PCM], OFI = [GES, PCM, MEC, BOR];
 const pode = (...p) => !!D && (D.eu.perfil === ADM || p.flat().includes(D.eu.perfil));
-const lanca = () => D?.em_uso;
+const lanca = () => !!D;
 
 // ===== acesso =====
 const guarda = { ler: k => { try { return localStorage.getItem(k); } catch { return null; } }, por: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
@@ -60,10 +60,7 @@ const kRet = () => (demo ? 'demo' : 'real') + ':' + CH.slice(0, 12);
 let semRede = false, semAcesso = '', FILA = [], ultima = 0, X = {};
 function indexar() {
   const I = (L, k = 'id') => new Map((L || []).map(x => [x[k], x]));
-  X = { V: I(D.veiculos, 'id_veiculo'), P: I(D.pneus), O: I(D.os), G: I(D.pessoas), PR: I(D.produtos), FO: I(D.fornecedores), CC: I(D.centros), PL: I(D.planos, 'id_plano'), PP: I(D.par_pneu, 'id_parametro'), CA: I(D.calib, 'id_veiculo'), POS: new Map(), MON: new Map(), F: new Map((D.falhas || []).map(f => [f[0], { id: f[0], pai: f[1], n: f[2], nome: f[3] }])) };
-  for (const l of D.posicoes || []) (X.POS.get(l.v) || X.POS.set(l.v, []).get(l.v)).push(l);
-  for (const p of D.pneus || []) if (p.v) X.MON.set(p.v + '|' + p.pos, p);
-  for (const p of D.pneus || []) p.n = nivelPneu(p);
+  X = { V: I(D.veiculos, 'id_veiculo'), O: I(D.os), G: I(D.pessoas), PR: I(D.produtos), FO: I(D.fornecedores), CC: I(D.centros), PL: I(D.planos, 'id_plano'), F: new Map((D.falhas || []).map(f => [f[0], { id: f[0], pai: f[1], n: f[2], nome: f[3] }])) };
 }
 let lendo = null, ciclos = 0;
 async function puxar(tudo) {
@@ -85,7 +82,7 @@ async function ver(o_que, id = null, antes = null) {
 
 // ===== gravação =====
 // O que se lança no pátio e na oficina entra na fila quando não há sinal; o banco reconhece a mesma operação e não grava duas vezes.
-const NA_FILA = new Set(['leitura', 'checklist', 'anomalia', 'sulco', 'calibracao', 'movimentar', 'conserto', 'os_item', 'os_status', 'os_peca', 'mo_iniciar', 'mo_parar', 'mo_lancar', 'foto', 'sucata', 'pneu_estoque', 'pneu_etiqueta', 'abastecer']);
+const NA_FILA = new Set(['leitura', 'checklist', 'anomalia', 'os_item', 'os_status', 'os_peca', 'mo_iniciar', 'mo_parar', 'mo_lancar', 'foto', 'abastecer']);
 const lerFila = async () => { FILA = ((await bd('fila', 'readonly', s => s.getAll()).catch(() => [])) || []).filter(x => x.demo === demo); };
 let EM = null; // ao corrigir um lançamento recusado, vale a hora em que ele foi feito
 async function fazer(acao, dados = {}, titulo = 'Lançamento', op = uid(), tempo = 45000) {
@@ -113,24 +110,6 @@ async function enviarFila() {
 }
 
 // ===== cálculos de tela =====
-const parDe = p => X.PP.get(p.par) || X.PP.get('geral') || {};
-const nSulco = (m, r) => m == null ? null : m <= r.sulco_retirada || m < 1.6 ? 2 : m <= r.sulco_atencao ? 1 : 0;
-const nPsi = (v, alvo, r) => { if (v == null || !alvo) return null; const d = Math.abs(v - alvo) / alvo * 100; return d > r.psi_critico_pct ? 2 : d > r.psi_tolerancia_pct ? 1 : 0; };
-const psiAgora = p => p.psi ? p.psi.a ?? p.psi.e : null; // depois do ajuste vale a pressão ajustada
-const par2 = p => { const l = X.POS.get(p.v)?.find(l => l.p === p.pos); return l?.g ? X.MON.get(p.v + '|' + l.g) : null; };
-// problemas do pneu montado: sulco, pressão, prazo e diferença para o geminado
-function avisosPneu(p) {
-  const r = parDe(p), A = []; const s = nSulco(p.sulco?.m, r); if (s === 2) A.push([2, `Sulco ${fix(p.sulco.m)} mm: retirar`]); else if (s === 1) A.push([1, `Sulco ${fix(p.sulco.m)} mm: planejar retirada`]);
-  if (p.v && p.pos && !p.pos.startsWith('EST')) {
-    const d = p.psi ? Math.floor((Date.now() - Date.parse(p.psi.em)) / 864e5) : null, n = nPsi(psiAgora(p), p.alvo ?? p.psi?.alvo, r);
-    if (d == null) A.push([2, 'Sem calibração neste veículo']); else if (d > r.dias_calibracao) A.push([2, `Calibração atrasada (${d} dias)`]); else if (d >= r.dias_calibracao - 2) A.push([1, 'Calibração vencendo']);
-    if (n) A.push([n, `Pressão ${num(psiAgora(p), 1)} PSI; alvo ${num(p.alvo ?? p.psi.alvo, 1)}`]);
-    const g = par2(p); if (g) { if (p.sulco && g.sulco && Math.abs(p.sulco.m - g.sulco.m) > r.sulco_dif_geminado) A.push([1, `${fix(Math.abs(p.sulco.m - g.sulco.m))} mm de diferença para o geminado ${g.fogo}`]); if (p.psi && g.psi && Math.abs(psiAgora(p) - psiAgora(g)) > r.psi_dif_geminado) A.push([2, `${num(Math.abs(psiAgora(p) - psiAgora(g)), 1)} PSI de diferença para o geminado ${g.fogo}`]); }
-  }
-  return A.sort((a, b) => b[0] - a[0]);
-}
-const nivelPneu = p => { const A = avisosPneu(p); return A.length ? A[0][0] : p.sulco || p.psi ? 0 : null; };
-const nomePos = (v, pos) => { const l = X.POS.get(v)?.find(l => l.p === pos); if (!l) return pos || ''; if (l.f === 'Estepe') return pos === 'EST' ? 'Estepe' : 'Estepe ' + pos.slice(3); return `${l.e}º eixo, ${l.l.toLowerCase()}${l.r === 'Simples' ? '' : ' ' + l.r.toLowerCase()}`; };
 const vNome = id => X.V.get(id)?.prefixo || (id ? 'Veículo inativo' : 'Sem veículo');
 const caminho = id => { const o = []; for (let f = X.F?.get(id); f; f = X.F.get(f.pai)) o.unshift(f.nome); return o.join(' › '); };
 const ABERTA = o => o.status !== 'Encerrada' && o.status !== 'Cancelada';
