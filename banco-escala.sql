@@ -58,13 +58,14 @@ $$;
 -- folga pela programação, sem os ajustes; nulo quando a pessoa não está ativa no dia
 create or replace function pneus.esc_folga(c pneus.colaboradores, d date) returns boolean
 language plpgsql immutable security definer set search_path = '' as $$
-declare v jsonb := pneus.esc_vig_em(c.vig, d); k jsonb; w int := extract(dow from d);
+declare v jsonb := pneus.esc_vig_em(c.vig, d); k jsonb; w int := extract(dow from d); p int; n int;
 begin
   if v is null or not (v->>'ativo')::boolean then return null; end if;
   if not coalesce((v->>'calc')::boolean, false) and c.base ? extract(year from d)::text then return substr(c.base->>(extract(year from d)::text), extract(doy from d)::int, 1) = 'D'; end if;
   k := v->'ciclo';
   if k->>'t' = 'fixa' then return k->'dias' @> to_jsonb(w); end if;
-  return w = 0 or w = 3 + ((((k->>'d')::int - 3 + ((d - (extract(isodow from d)::int - 1)) - (k->>'ref')::date) / 7) % 4) + 4) % 4;
+  p := coalesce((k->>'p')::int, 3); n := 7 - p; -- p: primeiro dia do rodízio (3 quarta, 4 quinta), que segue até sábado
+  return w = 0 or w = p + ((((k->>'d')::int - p + ((d - (extract(isodow from d)::int - 1)) - (k->>'ref')::date) / 7) % n) + n) % n;
 end $$;
 
 -- confere e limpa função, equipe, horários e ciclo; nulo se algo não serve
@@ -80,10 +81,10 @@ begin
   end loop;
   if d->>'ini' = d->>'fim' or d->>'sini' = d->>'sfim' then return null; end if;
   if k->>'t' = 'rodizio' then
-    if coalesce(k->>'d', '') !~ '^[3-6]$' then return null; end if;
+    if coalesce(k->>'d', '') !~ '^[3-6]$' or coalesce(k->>'p', '3') !~ '^[34]$' or (k->>'d')::int < coalesce((k->>'p')::int, 3) then return null; end if;
     begin ref := (k->>'ref')::date; exception when others then return null; end;
     if ref is null or extract(isodow from ref) <> 1 then return null; end if;
-    k := jsonb_build_object('t', 'rodizio', 'd', (k->>'d')::int, 'ref', ref);
+    k := jsonb_build_object('t', 'rodizio', 'd', (k->>'d')::int, 'ref', ref) || case when k->>'p' = '4' then '{"p": 4}'::jsonb else '{}' end;
   elsif k->>'t' = 'fixa' then
     if jsonb_typeof(k->'dias') is distinct from 'array' or jsonb_array_length(k->'dias') <> 2 or k->'dias'->0 = k->'dias'->1 or exists (select from jsonb_array_elements_text(k->'dias') x where x !~ '^[0-6]$') then return null; end if;
     k := jsonb_build_object('t', 'fixa', 'dias', (select jsonb_agg(x::int order by x::int) from jsonb_array_elements_text(k->'dias') x));
