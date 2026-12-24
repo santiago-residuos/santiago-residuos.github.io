@@ -57,8 +57,8 @@ if (!self.claude?.use && self.BANCO?.url) {
     excluir: (id, motivo, usuario) => sFaz('excluir_colaborador', { id, motivo, usuario }), historico: colaborador => rpc('historico_escala', { colaborador }),
   };
   // estoque: além da leitura periódica, um canal do Supabase Realtime avisa na hora que algo mudou; o aviso não traz dados
-  const est = { p: new Map(), f: new Map(), c: new Map(), l: new Map(), m: new Map(), v: 0 }; let kDesde = null, kOuve = null, kErro = 0, kVivo = 0;
-  function kPoe(r) { let n = 0; for (const [k, L] of [['p', r.produtos], ['f', r.fornecedores], ['c', r.clientes], ['l', r.locais]]) for (const x of L) n += ePoe(est[k], x); for (const m of r.movimentos) if (!est.m.has(m.id)) { est.m.set(m.id, m); n++; } if (n) est.v++; return n; }
+  const est = { p: new Map(), f: new Map(), c: new Map(), l: new Map(), o: new Map(), b: new Map(), m: new Map(), v: 0 }; let kDesde = null, kOuve = null, kErro = 0, kVivo = 0;
+  function kPoe(r) { let n = 0; for (const [k, L] of [['p', r.produtos], ['f', r.fornecedores], ['c', r.clientes], ['l', r.locais], ['o', r.colaboradores || []]]) for (const x of L) n += ePoe(est[k], x); for (const b of r.baixas || []) if (!est.b.has(b.mov + '|' + b.por_mov)) { est.b.set(b.mov + '|' + b.por_mov, b); n++; } for (const m of r.movimentos) if (!est.m.has(m.id)) { est.m.set(m.id, m); n++; } if (n) est.v++; return n; }
   async function kPuxa() { let r; try { r = await rpc('ler_estoque', { desde: kDesde }); } catch { if (!kErro) { kErro = 1; kOuve?.(est); } return; } const v = kErro; kErro = 0; kDesde = r.agora; if (kPoe(r) || v) kOuve?.(est); }
   function kLiga(n = 0) {
     let w, bate, junta; const url = `${BANCO.url.replace(/\/$/, '').replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(BANCO.chavePublica)}&vsn=1.0.0`, manda = (topic, event, payload) => w.send(JSON.stringify({ topic, event, payload, ref: String(Date.now()) }));
@@ -72,7 +72,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   const estoque = {
     ouvir: f => { kOuve = f; f(est); }, get erro() { return kErro; }, get vivo() { return kVivo; },
     movimentar: (lote, tipo, cab, itens, usuario) => kFaz('movimentar_estoque', { lote, tipo, cab, itens, usuario }), estornar: (id, motivo, usuario) => kFaz('estornar_estoque', { id, motivo, usuario }),
-    gravar: (tabela, itens, usuario) => kFaz('gravar_estoque', { tabela, itens, usuario }), importar: (dados, usuario) => kFaz('importar_estoque', { dados, usuario }),
+    encerrar: (mov, motivo, usuario) => kFaz('encerrar_epi', { mov, motivo, usuario }), gravar: (tabela, itens, usuario) => kFaz('gravar_estoque', { tabela, itens, usuario }), importar: (dados, usuario) => kFaz('importar_estoque', { dados, usuario }),
     checar: (campo, valor, id) => rpc('checar_estoque', { campo, valor, id }), auditoria: (antes_de, item) => rpc('auditoria_estoque', { antes_de, item }),
   };
   async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
