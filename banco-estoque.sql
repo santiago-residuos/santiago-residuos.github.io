@@ -90,7 +90,10 @@ create table if not exists pneus.est_colaboradores (
   ativo boolean not null default true, criado_em timestamptz not null default clock_timestamp(), alterado timestamptz not null default clock_timestamp()
 );
 create unique index if not exists est_colaboradores_unico on pneus.est_colaboradores (pneus.est_chave(nome), coalesce(lower(matricula), ''));
-create unique index if not exists est_colaboradores_matricula on pneus.est_colaboradores (lower(matricula)) where matricula is not null;
+-- matrícula sem pontos, espaços e zeros à esquerda: 01.000-023 é a mesma de 1000023
+create or replace function pneus.est_mat(t text) returns text language sql immutable set search_path = '' as $$ select nullif(ltrim(regexp_replace(lower(coalesce(t, '')), '[^a-z0-9]', '', 'g'), '0'), '') $$;
+drop index if exists pneus.est_colaboradores_matricula;
+create unique index if not exists est_colaboradores_mat on pneus.est_colaboradores (pneus.est_mat(matricula)) where matricula is not null;
 alter table pneus.est_colaboradores add column if not exists admissao date, add column if not exists treino date, add column if not exists instrutor text, add column if not exists riscos text, -- treino: orientação e treinamento sobre o uso do EPI
   add column if not exists tam_calcado text, add column if not exists tam_luva text, add column if not exists tam_roupa text, add column if not exists obs text;
 create index if not exists est_colaboradores_setor on pneus.est_colaboradores (setor);
@@ -329,6 +332,7 @@ begin
   if quem is null then return jsonb_build_object('erro', 'usuario'); end if;
   if campos is null or jsonb_typeof(itens) is distinct from 'array' or jsonb_array_length(itens) not between 1 and 2000 then return jsonb_build_object('erro', 'dados'); end if;
   if tabela = 'produtos' then perform pg_advisory_xact_lock(740022); end if;
+  if tabela = 'colaboradores' then perform pg_advisory_xact_lock(740024); end if;
   begin
     for i in select y from jsonb_array_elements(itens) y loop
       k := i->>'id'; if coalesce(k, '') !~ '^[A-Za-z0-9_-]{1,80}$' then raise exception 'dados' using errcode = 'P0001'; end if;
@@ -351,6 +355,15 @@ begin
       if tabela = 'colaboradores' and n->>'setor' is not null and not exists (select from pneus.est_clientes z where z.id = n->>'setor') then raise exception 'cliente' using errcode = 'P0001'; end if;
       if tabela = 'colaboradores' and exists (select from unnest(array['admissao', 'treino']) z where n->>z is not null and coalesce(pneus.est_data(n->>z), 'infinity'::date) > pneus.est_hoje()) then raise exception 'data' using errcode = 'P0001'; end if;
       nome := n->>(case tabela when 'produtos' then 'nome' else campos[1] end); if length(coalesce(nome, '')) < 2 then raise exception 'nome' using errcode = 'P0001'; end if;
+      if tabela = 'colaboradores' then -- sem duplicados: matrícula única; mesmo nome só com a confirmação de que é outra pessoa
+        if pneus.est_mat(n->>'matricula') is null and (a is null or i ? 'matricula') then raise exception 'matricula' using errcode = 'P0001'; end if;
+        select jsonb_build_object('nome', n->>'matricula', 'dono', z.nome) into x from pneus.est_colaboradores z where pneus.est_mat(z.matricula) = pneus.est_mat(n->>'matricula') and z.id <> k;
+        if found then raise exception 'matricula_repetida' using errcode = 'P0001', detail = x::text; end if;
+        if i->'homonimo' is distinct from 'true'::jsonb and (a is null or pneus.est_chave(a->>'nome') <> pneus.est_chave(nome)) then
+          select jsonb_build_object('nome', z.nome, 'matricula', z.matricula) into x from pneus.est_colaboradores z where pneus.est_chave(z.nome) = pneus.est_chave(nome) and z.id <> k limit 1;
+          if found then raise exception 'homonimo' using errcode = 'P0001', detail = x::text; end if;
+        end if;
+      end if;
       if n = a then continue; end if;
       begin
         if tabela = 'produtos' then
@@ -375,7 +388,7 @@ begin
           on conflict (id) do update set local = excluded.local, responsavel = excluded.responsavel, ativo = excluded.ativo, alterado = clock_timestamp();
         end if;
       exception when unique_violation then get stacked diagnostics m = constraint_name;
-        raise exception '%', case m when 'est_produtos_codigo' then 'codigo_repetido' when 'est_colaboradores_matricula' then 'matricula_repetida' else 'nome_repetido' end using errcode = 'P0001', detail = jsonb_build_object('nome', case m when 'est_produtos_codigo' then n->>'codigo' when 'est_colaboradores_matricula' then n->>'matricula' else nome end)::text; end;
+        raise exception '%', case m when 'est_produtos_codigo' then 'codigo_repetido' when 'est_colaboradores_mat' then 'matricula_repetida' else 'nome_repetido' end using errcode = 'P0001', detail = jsonb_build_object('nome', case m when 'est_produtos_codigo' then n->>'codigo' when 'est_colaboradores_mat' then n->>'matricula' else nome end)::text; end;
       x := n - 'criado_em' - 'criado_por' - 'alterado' - 'saldo' - 'medio';
       insert into pneus.est_auditoria (tabela, item, nome, acao, antes, depois, por, papel) values (tabela, k, nome, case when a is null then 'cadastrado' when a->'ativo' <> n->'ativo' then case when n->'ativo' = 'true'::jsonb then 'reativado' else 'inativado' end else 'alterado' end, a - 'criado_em' - 'criado_por' - 'alterado' - 'saldo' - 'medio', x, quem, p);
     end loop;
