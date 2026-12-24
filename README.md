@@ -14,13 +14,13 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
-- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`: banco de dados próprio e acesso por link
+- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-frota.sql`, `banco-frota-regras.sql`: banco de dados próprio e acesso por link
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql` e `banco-estoque.sql` no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-frota.sql` e `banco-frota-regras.sql`, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
 4. Abra uma vez em cada aparelho: `https://SEU-SITE/#chave-CHAVE`.
@@ -29,6 +29,8 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - **Inspetor:** só lança sulco, pressão e hodômetro; não recebe custos, chassi nem RENAVAM.
 - **Trocar uma chave:** `select pneus.trocar_chave('inspetor');`. O link antigo para de funcionar na hora.
 - **Descarte:** exige foto do pneu ou justificativa com nome; o banco recusa sem isso. As fotos ficam em `pneus.fotos`.
+- **Manutenção e pneus (em construção):** esquema `frota`, com tabelas em `banco-frota.sql` e travas, abertura automática de OS, auditoria e migração em `banco-frota-regras.sql`. As telas ainda usam os cadastros antigos; `select frota.migrar()` recopia veículos e pneus para o esquema novo e recusa depois que ele entrar em uso. Cada pessoa tem um link próprio (`frota_usuario`), e o banco guarda só o resumo do link e do PIN.
+- **Demonstração:** `banco-frota-demo.sql` cria uma frota fictícia com 180 dias de histórico. Só roda em banco vazio; não executar no banco em uso.
 - **Lavagens:** `pneus.lavagens`, `pneus.lavagem_fotos` e `pneus.lavagem_auditoria`. O banco só conclui com as duas fotos, KM, horímetro e responsáveis. O inspetor lança e conclui; só o gestor corrige ou exclui, com histórico. Nada é apagado de fato.
 - **Equipamentos de medição:** `pneus.equipamentos`, `pneus.equip_eventos`, `pneus.equip_anexos` e `pneus.equip_auditoria`. O gestor cadastra e lança calibrações, exames e certificados; o inspetor lança conferências, ocorrências e apertos e não vê custos. Registro errado é anulado com motivo, nunca apagado.
 - **Escala de trabalho:** `pneus.colaboradores`, `pneus.escala_ajustes` e `pneus.escala_auditoria`. A programação importada fica em `colaboradores.base` e nunca é alterada; mudanças entram como ajuste, com autor e justificativa. Fora dos anos importados, a folga é calculada pelo rodízio. O inspetor só consulta e não vê motivos de ausência.
