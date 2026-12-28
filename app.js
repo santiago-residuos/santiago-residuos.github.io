@@ -49,9 +49,9 @@ function aviso(m, desf) {
   if (desf) s.querySelector('button').onclick = () => { s.hidden = true; desf(); };
   clearTimeout(snT); snT = setTimeout(() => s.hidden = true, desf ? 9000 : 6000);
 }
-function entrarExemplo() { const e = gerarExemplo(); S.V = e.V; S.T = e.T; S.L = LAV.exemplo(); S.E = EQP.exemplo(); S.P = ESC.exemplo(); S.K = EST.exemplo(); S.O = OPE.exemplo(); S.modo = 'exemplo'; }
-let base = { V: new Map(), T: new Map(), L: new Map(), E: S.E, P: S.P, K: S.K, O: S.O }, LAV, EQP, ESC, EST, OPE;
-function sairExemplo() { if (S.modo !== 'exemplo') return; S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.O = base.O; S.modo = 'real'; try { localStorage.setItem('pneus-sem-exemplo', '1'); } catch {} if (/^v-|^pneu/.test(U.rota)) ir('veiculos'); render(); }
+function entrarExemplo() { const e = gerarExemplo(); S.V = e.V; S.T = e.T; S.L = LAV.exemplo(); S.E = EQP.exemplo(); S.P = ESC.exemplo(); S.W = ESO.exemplo(); S.K = EST.exemplo(); S.O = OPE.exemplo(); S.modo = 'exemplo'; }
+let base = { V: new Map(), T: new Map(), L: new Map(), E: S.E, P: S.P, W: S.W, K: S.K, O: S.O }, LAV, EQP, ESC, ESO, EST, OPE;
+function sairExemplo() { if (S.modo !== 'exemplo') return; S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.W = base.W; S.K = base.K; S.O = base.O; S.modo = 'real'; try { localStorage.setItem('pneus-sem-exemplo', '1'); } catch {} if (/^v-|^pneu/.test(U.rota)) ir('veiculos'); render(); }
 
 // --- seleção de dados pelos filtros ---
 const passaV = v => (!U.unid || v?.unid === U.unid) && (!U.tipo || v?.tipo === U.tipo);
@@ -331,7 +331,7 @@ const campos = {
 const vAjustes = () => `<div class="band"><div class="topo"><div><h1>Ajustes</h1></div></div><div class="gr"><form class="card c8" id="f-cfg" novalidate><header><h2>Limites e preços de referência</h2><p>Valem para todos os avisos, cores e previsões</p></header><div class="cp">${Object.entries(campos).map(([k, [n, h]]) => `<label class="f2">${n}<input id="c-${k}" inputmode="decimal" value="${num(S.cfg[k], S.cfg[k] % 1 ? 1 : 0)}"><small>${h}</small></label>`).join('')}</div><p class="err" id="cfg-err"></p><div class="row">${`<button class="btn">Salvar ajustes</button>`}</div></form>
   <div class="c4" style="display:grid;gap:16px;align-content:start"><section class="card"><header><h2>Planilhas</h2><p>Modelos prontos para preencher e cópia dos seus dados</p></header><div class="row">${btn('importar', 'upload_file', 'Importar', '', { tipo: 'veiculos' })}${baixar ? btn('exportar', 'download', 'Exportar tudo', 'ton') : ''}</div></section><section class="card"><header><h2>Frota de exemplo</h2><p>Dados inventados para explorar as telas. Nunca se misturam com os seus.</p></header><div>${S.modo === 'exemplo' ? btn('sairEx', 'logout', 'Sair do exemplo', 'ton') : btn('verEx', 'visibility', 'Ver exemplo', 'ton')}</div></section></div></div></div>`;
 
-const ROTAS = { painel: ['Painel', 'space_dashboard'], operacional: ['Controle Operacional', 'fact_check'], veiculos: ['Veículos', 'local_shipping'], pneus: ['Pneus', 'tire_repair'], previsao: ['Previsão', 'event_upcoming'], lavagens: ['Lavagens', 'local_car_wash'], equipamentos: ['Controle de equipamentos de medição', 'handyman'], escala: ['Escala DSR Manut. / Lavador', 'calendar_month'], estoque: ['Estoque', 'inventory_2'], ajustes: ['Ajustes', 'tune'] };
+const ROTAS = { painel: ['Painel', 'space_dashboard'], operacional: ['Controle Operacional', 'fact_check'], veiculos: ['Veículos', 'local_shipping'], pneus: ['Pneus', 'tire_repair'], previsao: ['Previsão', 'event_upcoming'], lavagens: ['Lavagens', 'local_car_wash'], equipamentos: ['Controle de equipamentos de medição', 'handyman'], escala: ['Escala DSR Manut. / Lavador', 'calendar_month'], estoque: ['Estoque', 'inventory_2'], oper: ['Operacional', 'groups'], ajustes: ['Ajustes', 'tune'] };
 // menu principal: as telas de pneus ficam reunidas em Borracharia, com navegação própria no topo
 const BORR = ['painel', 'veiculos', 'pneus', 'previsao', 'ajustes'], MENU = Object.fromEntries([['painel', ['Borracharia', 'tire_repair']], ...Object.entries(ROTAS).filter(([k]) => !BORR.includes(k))].sort((a, b) => a[1][0].localeCompare(b[1][0], 'pt-BR'))); // em ordem alfabética; Manutenção vem depois, no fim
 const menuB = (at, aba, so) => `<div class="abas" role="group" aria-label="Borracharia">${Object.entries(ABAS).filter(([k]) => !so || k === 'geral').map(([k, [n, i]]) => `<button type="button" data-a="aba" data-k="${k}" aria-pressed="${aba === k}">${ic(i)}${n}</button>`).join('')}${BORR.slice(1).map(k => `<a href="#${k}"${k === at ? ' aria-current="page"' : ''}>${ROTAS[k][0]}</a>`).join('')}</div>`;
@@ -345,26 +345,28 @@ function pintaCampo() {
   if (S.modo === 'carregando') return;
   const manut = '<a class="btn yel" href="manutencao/">' + ic('build') + 'Manutenção</a>';
   const f = document.activeElement?.id === 'q-v' && $('q-v').selectionStart, q = chave(U.qv), V = veics().filter(v => !q || [v.placa, v.frota, v.tipo].some(x => chave(x).includes(q))), hj = v => (ultimaInsp(v) || (v.log || []).at(-1)?.d) === hoje(), feitos = veics().filter(hj).length;
-  main.innerHTML = `<div class="band hero"><div class="row" style="margin-bottom:14px">${btn('ir', 'handyman', 'Controle de equipamentos de medição', 'yel', { r: 'equipamentos' })}${btn('ir', 'fact_check', 'Controle Operacional', 'yel', { r: 'operacional' })}${btn('ir', 'calendar_month', 'Escala DSR Manut. / Lavador', 'yel', { r: 'escala' })}${btn('ir', 'inventory_2', 'Estoque', 'yel', { r: 'estoque' })}${btn('ir', 'local_car_wash', `Lavagens${LAV.nAbertas() ? ` (${LAV.nAbertas()} em andamento)` : ''}`, 'yel', { r: 'lavagens' })}${manut}</div><h1>Inspeção de pneus</h1><p class="mut" style="margin:6px 0 16px">${feitos} de ${S.V.size} veículos com lançamento hoje</p><label class="busca" style="display:block">${ic('search')}<input id="q-v" type="search" placeholder="Prefixo ou placa" aria-label="Buscar veículo" value="${esc(U.qv)}"></label></div><div class="band"><div class="vs">${V.map(v => { const n = pneusDe(v.id).length, d = ultimaInsp(v); return `<button type="button" class="vc" data-a="campo" data-id="${esc(v.id)}"><span class="pal">${lado(v)}</span><span class="tx"><h3>${esc(v.frota || v.placa)}</h3><p>${esc([v.placa || 'Sem placa', v.tipo].join(' · '))}</p><span class="pe">${hj(v) ? tag(0, 'Lançado hoje') : `<span class="tag">${n ? d ? 'Última em ' + dbr(d).slice(0, 5) : 'Nunca inspecionado' : 'Só hodômetro'}</span>`}</span></span></button>`; }).join('')}</div>${V.length ? '' : vazio('search_off', 'Nenhum veículo encontrado', 'Confira o prefixo.')}</div>`;
+  main.innerHTML = `<div class="band hero"><div class="row" style="margin-bottom:14px">${btn('ir', 'handyman', 'Controle de equipamentos de medição', 'yel', { r: 'equipamentos' })}${btn('ir', 'fact_check', 'Controle Operacional', 'yel', { r: 'operacional' })}${btn('ir', 'calendar_month', 'Escala DSR Manut. / Lavador', 'yel', { r: 'escala' })}${btn('ir', 'inventory_2', 'Estoque', 'yel', { r: 'estoque' })}${btn('ir', 'local_car_wash', `Lavagens${LAV.nAbertas() ? ` (${LAV.nAbertas()} em andamento)` : ''}`, 'yel', { r: 'lavagens' })}${btn('ir', 'groups', 'Operacional', 'yel', { r: 'oper' })}${manut}</div><h1>Inspeção de pneus</h1><p class="mut" style="margin:6px 0 16px">${feitos} de ${S.V.size} veículos com lançamento hoje</p><label class="busca" style="display:block">${ic('search')}<input id="q-v" type="search" placeholder="Prefixo ou placa" aria-label="Buscar veículo" value="${esc(U.qv)}"></label></div><div class="band"><div class="vs">${V.map(v => { const n = pneusDe(v.id).length, d = ultimaInsp(v); return `<button type="button" class="vc" data-a="campo" data-id="${esc(v.id)}"><span class="pal">${lado(v)}</span><span class="tx"><h3>${esc(v.frota || v.placa)}</h3><p>${esc([v.placa || 'Sem placa', v.tipo].join(' · '))}</p><span class="pe">${hj(v) ? tag(0, 'Lançado hoje') : `<span class="tag">${n ? d ? 'Última em ' + dbr(d).slice(0, 5) : 'Nunca inspecionado' : 'Só hodômetro'}</span>`}</span></span></button>`; }).join('')}</div>${V.length ? '' : vazio('search_off', 'Nenhum veículo encontrado', 'Confira o prefixo.')}</div>`;
   $('aviso').innerHTML = S.lento ? '<div class="band"><div><p>Sem conexão com o banco. Aguarde o sinal voltar antes de lançar.</p></div></div>' : '';
   if (f !== false && $('q-v')) { $('q-v').focus({ preventScroll: true }); try { $('q-v').setSelectionRange(f, f); } catch {} }
 }
 const render = () => { cancelAnimationFrame(rq); rq = requestAnimationFrame(pinta); };
 function pinta() {
-  if (S.campo && !['lavagens', 'equipamentos', 'escala', 'estoque', 'operacional'].includes(U.rota)) return pintaCampo();
+  if (S.campo && !['lavagens', 'equipamentos', 'escala', 'estoque', 'operacional', 'oper'].includes(U.rota)) return pintaCampo();
   const at = U.rota.startsWith('v-') ? 'veiculos' : U.rota;
-  $('nav').innerHTML = `<div class="marca"><picture><source srcset="marca/santiago-branco.svg" media="(prefers-color-scheme:dark)"><img src="marca/santiago-verde.svg" alt="Santiago logística e serviços"></picture></div><button type="button" class="fab" data-a="add" aria-label="Adicionar">${ic('add')}</button>` + Object.entries(MENU).map(([k, [n, i]]) => `<a href="#${k}"${k === (BORR.includes(at) ? 'painel' : at) ? ' aria-current="page"' : ''}>${ic(i)}<span>${k === 'operacional' ? '<i class="lg">Controle </i>Operacional' : k === 'equipamentos' ? '<i class="lg">Controle de equipamentos de medição</i><i class="ct">Medição</i>' : k === 'escala' ? 'Escala<i class="lg"> DSR <b>Manut. / Lavador</b></i>' : n}</span></a>`).join('') + (self.BANCO && !self.BANCO.semFrota ? `<a href="manutencao/">${ic('build')}<span>Manutenção</span></a>` : '');
+  const nx = $('nav').scrollLeft, nr = $('nav').dataset.r;
+  $('nav').innerHTML = `<div class="marca"><picture><source srcset="marca/santiago-branco.svg" media="(prefers-color-scheme:dark)"><img src="marca/santiago-verde.svg" alt="Santiago logística e serviços"></picture></div><button type="button" class="fab" data-a="add" aria-label="Adicionar">${ic('add')}</button>` + Object.entries(MENU).map(([k, [n, i]]) => `<a href="#${k}"${k === (BORR.includes(at) ? 'painel' : at) ? ' aria-current="page"' : ''}>${ic(i)}<span>${k === 'operacional' ? '<i class="lg">Controle Operacional</i><i class="ct">Coleta</i>' : k === 'equipamentos' ? '<i class="lg">Controle de equipamentos de medição</i><i class="ct">Medição</i>' : k === 'escala' ? 'Escala<i class="lg"> DSR <b>Manut. / Lavador</b></i>' : n}</span></a>`).join('') + (self.BANCO && !self.BANCO.semFrota ? `<a href="manutencao/">${ic('build')}<span>Manutenção</span></a>` : '');
+  $('nav').scrollLeft = nx; if (nr !== at) { $('nav').dataset.r = at; const a = $('nav').querySelector('[aria-current]'); if (a) $('nav').scrollLeft = a.offsetLeft - (innerWidth - a.offsetWidth) / 2; }
   $('aviso').innerHTML = S.modo === 'exemplo' ? `<div class="band"><div><p><b>Frota de exemplo.</b> Os dados são inventados e nada é gravado.</p><div class="row">${btn('importar', 'upload_file', 'Importar minha frota', '', { tipo: 'veiculos' })}${btn('novoV', '', 'Cadastrar um veículo', 'txt')}</div></div></div>`
     : S.modo === 'real' && !db ? '<div class="band"><div><p><b>Sem banco de dados nesta visualização.</b> O que você cadastrar some ao fechar a página.</p></div></div>' : S.lento ? '<div class="band"><div><p>O banco de dados não respondeu. As informações podem estar desatualizadas.</p></div></div>' : '';
   if (S.modo === 'carregando') return;
   const f = document.activeElement, foco = main.contains(f) && f.id && [f.id, f.selectionStart, f.selectionEnd];
   if (U.rota === 'ajustes' && foco && f.closest('#f-cfg')) return; // não apaga o que está sendo digitado
   LIN.clear(); ro.disconnect();
-  const zero = !S.V.size && !S.T.size && !['ajustes', 'equipamentos', 'escala', 'estoque', 'operacional'].includes(U.rota);
-  main.innerHTML = subNav(at, at === 'painel' && !zero) + (zero ? inicio() : U.rota.startsWith('v-') ? vVeiculo(U.rota.slice(2)) : { painel: vPainel, veiculos: vVeiculos, pneus: vPneus, previsao: vPrevisao, lavagens: LAV.tela, equipamentos: EQP.tela, escala: ESC.tela, estoque: EST.tela, operacional: OPE.tela, ajustes: vAjustes }[U.rota]());
+  const zero = !S.V.size && !S.T.size && !['ajustes', 'equipamentos', 'escala', 'estoque', 'operacional', 'oper'].includes(U.rota);
+  main.innerHTML = subNav(at, at === 'painel' && !zero) + (zero ? inicio() : U.rota.startsWith('v-') ? vVeiculo(U.rota.slice(2)) : { painel: vPainel, veiculos: vVeiculos, pneus: vPneus, previsao: vPrevisao, lavagens: LAV.tela, equipamentos: EQP.tela, escala: ESC.tela, estoque: EST.tela, operacional: OPE.tela, oper: ESO.tela, ajustes: vAjustes }[U.rota]());
   main.querySelectorAll('.stack td').forEach(td => td.dataset.l = td.closest('table').rows[0].cells[td.cellIndex].textContent);
   const abs = main.querySelector('.abas'), aba = abs?.querySelector('[aria-pressed=true],[aria-current]'); if (aba) abs.scrollLeft = aba.offsetLeft - abs.offsetLeft - (abs.clientWidth - aba.offsetWidth) / 2;
-  main.querySelectorAll('.lin').forEach(s => ro.observe(s)); ESC.pronto();
+  main.querySelectorAll('.lin').forEach(s => ro.observe(s)); (U.rota === 'oper' ? ESO : ESC).pronto();
   if (foco && $(foco[0])) { $(foco[0]).focus({ preventScroll: true }); try { $(foco[0]).setSelectionRange(foco[1], foco[2]); } catch {} }
   $('tip').hidden = true;
 }
@@ -614,8 +616,10 @@ LAV = moduloLavagens({ $, main, dlg, esc, ic, btn, tag, bis, inp, val, abrir, fe
 Object.assign(A, LAV.acoes); Object.assign(FORMS, LAV.formularios);
 EQP = moduloEquipamentos({ $, main, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, ir, cartao, semDados, barras, colunas, tabela, vazio, unicos, veics, reduzFoto, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
 Object.assign(A, EQP.acoes); Object.assign(FORMS, EQP.formularios);
-ESC = moduloEscala({ $, main, dlg, esc, ic, btn, inp, val, abrir, fechar, aviso, render, tabela, vazio, unicos, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
-Object.assign(A, ESC.acoes); Object.assign(FORMS, ESC.formularios);
+// a escala DSR da coleta usa o mesmo módulo, com dados próprios; as telas futuras do Operacional entram nesta barra
+const topoOper = () => `<nav class="sub" aria-label="Operacional"><div><a href="#oper" aria-current="page">${ic('calendar_month')}Escala DSR Operacional</a>${[['today', 'Escala diária operacional'], ['how_to_reg', 'Frequência']].map(([i, n]) => `<span aria-disabled="true">${ic(i)}${n}<small>Em breve</small></span>`).join('')}</div></nav>`;
+{ const x = { $, main, dlg, esc, ic, btn, inp, val, abrir, fechar, aviso, render, tabela, vazio, unicos, ocupado, Erro, U, banco: () => db, rel: LAV.rel }; ESC = moduloEscala(x); ESO = moduloEscala(x, { op: 1, st: 'W', db: 'escalaOp', rota: 'oper', u: 'eso', nome: 'Escala DSR Operacional', topo: topoOper }); }
+for (const [onde, de] of [[A, 'acoes'], [FORMS, 'formularios']]) for (const k of Object.keys(ESC[de])) onde[k] = a => (U.rota === 'oper' ? ESO : ESC)[de][k](a);
 EST = moduloEstoque({ $, main, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, ir, cartao, semDados, barras, colunas, vazio, unicos, veics, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
 Object.assign(A, EST.acoes); Object.assign(FORMS, EST.formularios);
 OPE = moduloOperacional({ $, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, cartao, semDados, barras, colunas, tabela, vazio, unicos, veics, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
@@ -649,7 +653,7 @@ const usar = n => self.claude?.use ? self.claude.use(n).catch(() => null) : Prom
 function decide() {
   if (S.modo !== 'carregando') return;
   let sem; try { sem = localStorage.getItem('pneus-sem-exemplo'); } catch {}
-  S.modo = 'real'; if (!S.campo && !base.V.size && !base.T.size && !sem) entrarExemplo(); else { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.O = base.O; }
+  S.modo = 'real'; if (!S.campo && !base.V.size && !base.T.size && !sem) entrarExemplo(); else { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.W = base.W; S.K = base.K; S.O = base.O; }
   render(); restaurar();
 }
 async function iniciar() {
@@ -662,7 +666,7 @@ async function iniciar() {
   const ouvir = c => db.collection(COL[c]).onSnapshot(s => {
     // durante uma gravação em lote cada retorno já traz as mudanças locais
     base[c] = new Map(s.docs.map(d => [d.id, d.data()])); if (S.modo === 'real') { S[c] = base[c]; render(); }
-    if (S.modo === 'exemplo' && base[c].size && !s.metadata.fromCache && !chegou[c]) { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.O = base.O; S.modo = 'real'; render(); }
+    if (S.modo === 'exemplo' && base[c].size && !s.metadata.fromCache && !chegou[c]) { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.W = base.W; S.K = base.K; S.O = base.O; S.modo = 'real'; render(); }
     if (!s.metadata.fromCache || s.docs.length) chegou[c] = 1;
     if (chegou.V && chegou.T) { clearTimeout(prazo); S.lento = 0; decide(); }
   }, e => { clearTimeout(prazo); if (S.modo === 'carregando') main.innerHTML = `<p class="carga">${esc(erroTxt(e))} Recarregue a página para tentar de novo.</p>`; else { S.lento = 1; render(); } });
@@ -670,6 +674,7 @@ async function iniciar() {
   db.lavagens?.ouvir(m => { base.L = m; if (S.modo === 'real') { S.L = m; render(); } });
   db.equip?.ouvir(m => { base.E = m; if (S.modo === 'real') { S.E = m; render(); } });
   db.escala?.ouvir(m => { base.P = m; if (S.modo === 'real') { S.P = m; render(); } });
+  db.escalaOp?.ouvir(m => { base.W = m; if (S.modo === 'real') { S.W = m; if (U.rota === 'oper') render(); } });
   db.estoque?.ouvir(m => { base.K = m; if (S.modo === 'real') { S.K = m; if (!S.campo || U.rota === 'estoque') render(); } });
   db.operac?.ouvir(m => { base.O = m; if (S.modo === 'real') { S.O = m; if (U.rota === 'operacional') render(); } });
   db.doc('config/geral').onSnapshot(s => { if (s.exists) { S.cfg = { ...CFG0, ...s.data() }; render(); } }, () => {});

@@ -301,3 +301,11 @@ body.campo #topo{padding-bottom:12px}
 #nav a .lg b{display:block;font:inherit;white-space:nowrap;letter-spacing:-.02em}#nav a>span:last-child{line-height:1.3}
 #nav a .ct{font-style:normal}@media(min-width:761px){#nav a .ct{display:none}}
 @media(min-width:761px){#nav a:has(.ct){padding-top:7px;padding-bottom:7px}}
+/* Operacional: escala DSR da coleta */
+.sub span[aria-disabled]{display:inline-flex;align-items:center;gap:7px;min-height:46px;padding:0 14px;color:var(--herom);font-weight:600;font-size:15px;white-space:nowrap}.sub span[aria-disabled] .i{font-size:20px}.sub span[aria-disabled] small{font-size:12px;font-weight:600;border:1px solid var(--herom);border-radius:8px;padding:1px 7px}
+.eg.op .gru .nm button{display:flex;gap:4px;align-items:center}.eg.op .gru .nm button>span:last-child{display:grid;min-width:0}.eg.op .gru .nm .i{color:var(--mut)}.eg.op .ps .nm button{padding-left:12px}.eg.op .ps .nm b{font-size:13px;font-weight:600;white-space:normal;line-height:1.2}.eg.op .ps .ec{height:36px}.eg.op .nm{min-width:210px;max-width:210px}.eg.op .ec{position:relative}.eg .df{position:absolute;top:1px;right:3px;font-style:normal;font-size:10px;font-weight:750;line-height:1.2}.eg.op .cb b{color:var(--ink)}.eg.op .eq small{font-weight:500;color:var(--mut);margin-left:6px}
+.edg{display:grid;gap:8px}.edg+.edg{margin-top:6px}.edg h3{margin:0}.edg details{border-top:1px solid var(--line)}.edg summary{display:flex;gap:10px;align-items:center;min-height:48px;cursor:pointer}.edg summary .ec{min-width:34px;height:28px;font-weight:700;font-size:14px}
+@media(min-width:1181px){.esf7{grid-template-columns:repeat(7,minmax(0,1fr))}}
+@media(max-width:760px){.eg.op .nm{min-width:138px;max-width:138px}.eg.op .gru .nm b{font-size:14px}.eg.op .ps .nm button{padding-left:4px}.sub:has(span[aria-disabled])>div{justify-content:flex-start}.sub:has(span[aria-disabled])>div>*{flex:none}
+/* oito módulos: a barra de baixo rola para o lado, com o nome inteiro */
+body #nav{justify-content:flex-start;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain}body #nav a,body #nav:has([href="manutencao/"]) a{flex:1 0 76px;font-size:11.5px;letter-spacing:-.02em}}

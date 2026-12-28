@@ -1,4 +1,4 @@
--- Módulo de escala de trabalho 5x2. Executar depois de banco.sql. Pode ser executado mais de uma vez.
+-- Módulo de escala de trabalho 5x2 (Manutenção e Lavador) e escala DSR da coleta. Executar depois de banco.sql. Pode ser executado mais de uma vez.
 -- Só o gestor altera. O inspetor consulta, sem ver justificativas nem o motivo das ausências.
 
 create table if not exists pneus.colaboradores (
@@ -14,6 +14,11 @@ create table if not exists pneus.colaboradores (
   criado_em timestamptz not null default clock_timestamp(), criado_por text not null,
   alterado timestamptz not null default clock_timestamp()
 );
+-- manut: escala de Manutenção e Lavador; op: escala DSR da coleta (grupos A a F, diurno e noturno). Uma pessoa fica em uma das duas
+alter table pneus.colaboradores add column if not exists area text not null default 'manut';
+do $$ begin
+  if not exists (select from pg_constraint where conname = 'colaboradores_area') then alter table pneus.colaboradores add constraint colaboradores_area check (area in ('manut', 'op')); end if;
+end $$;
 create unique index if not exists colaboradores_matricula on pneus.colaboradores (lower(matricula)) where not excluido;
 create index if not exists colaboradores_alterado on pneus.colaboradores (alterado);
 create index if not exists colaboradores_segue on pneus.colaboradores (segue);
@@ -55,6 +60,13 @@ language sql immutable security definer set search_path = '' as $$
   select v from jsonb_array_elements(vig) v where (v->>'de')::date <= d order by v->>'de' desc limit 1
 $$;
 
+-- Coleta: a escala é do grupo. Domingo é sempre DSR; o segundo DSR anda um dia por semana, de segunda a sábado,
+-- e quem folga no sábado folga na segunda da semana seguinte. Na semana de 14/12/2026 o Grupo C folga na quarta.
+create or replace function pneus.esc_grupo(g text) returns jsonb
+language sql immutable security definer set search_path = '' as $$
+  select case when g ~ '^Grupo [A-F]$' then jsonb_build_object('t', 'rodizio', 'p', 1, 'd', ascii(right(g, 1)) - 64, 'ref', '2026-12-14') when g = 'Sábado fixo' then '{"t": "fixa", "dias": [0, 6]}'::jsonb end
+$$;
+
 -- folga pela programação, sem os ajustes; nulo quando a pessoa não está ativa no dia
 create or replace function pneus.esc_folga(c pneus.colaboradores, d date) returns boolean
 language plpgsql immutable security definer set search_path = '' as $$
@@ -64,7 +76,7 @@ begin
   if not coalesce((v->>'calc')::boolean, false) and c.base ? extract(year from d)::text then return substr(c.base->>(extract(year from d)::text), extract(doy from d)::int, 1) = 'D'; end if;
   k := v->'ciclo';
   if k->>'t' = 'fixa' then return k->'dias' @> to_jsonb(w); end if;
-  p := coalesce((k->>'p')::int, 3); n := 7 - p; -- p: primeiro dia do rodízio (3 quarta, 4 quinta), que segue até sábado
+  p := coalesce((k->>'p')::int, 3); n := 7 - p; -- p: primeiro dia do rodízio (1 segunda, 3 quarta, 4 quinta), que segue até sábado
   return w = 0 or w = p + ((((k->>'d')::int - p + ((d - (extract(isodow from d)::int - 1)) - (k->>'ref')::date) / 7) % n) + n) % n;
 end $$;
 
@@ -76,15 +88,17 @@ begin
   foreach c in array array['funcao', 'equipe', 'turno'] loop
     t := nullif(left(trim(d->>c), 60), ''); if t is null and c <> 'turno' then return null; end if; r := r || jsonb_build_object(c, coalesce(t, ''));
   end loop;
-  foreach c in array array['ini', 'fim', 'sini', 'sfim'] loop
+  if coalesce(d->>'ini', '') || coalesce(d->>'fim', '') || coalesce(d->>'sini', '') || coalesce(d->>'sfim', '') = '' then
+    if d->>'area' is distinct from 'op' then return null; end if; -- na coleta o horário é opcional: valem 8h24 por dia
+  else foreach c in array array['ini', 'fim', 'sini', 'sfim'] loop
     if coalesce(d->>c, '') !~ '^([01]\d|2[0-3]):[0-5]\d$' then return null; end if; r := r || jsonb_build_object(c, d->>c);
-  end loop;
+  end loop; end if;
   if d->>'ini' = d->>'fim' or d->>'sini' = d->>'sfim' then return null; end if;
   if k->>'t' = 'rodizio' then
-    if coalesce(k->>'d', '') !~ '^[3-6]$' or coalesce(k->>'p', '3') !~ '^[34]$' or (k->>'d')::int < coalesce((k->>'p')::int, 3) then return null; end if;
+    if coalesce(k->>'d', '') !~ '^[1-6]$' or coalesce(k->>'p', '3') !~ '^[134]$' or (k->>'d')::int < coalesce((k->>'p')::int, 3) then return null; end if;
     begin ref := (k->>'ref')::date; exception when others then return null; end;
     if ref is null or extract(isodow from ref) <> 1 then return null; end if;
-    k := jsonb_build_object('t', 'rodizio', 'd', (k->>'d')::int, 'ref', ref) || case when k->>'p' = '4' then '{"p": 4}'::jsonb else '{}' end;
+    k := jsonb_build_object('t', 'rodizio', 'd', (k->>'d')::int, 'ref', ref) || case when k->>'p' in ('1', '4') then jsonb_build_object('p', (k->>'p')::int) else '{}' end;
   elsif k->>'t' = 'fixa' then
     if jsonb_typeof(k->'dias') is distinct from 'array' or jsonb_array_length(k->'dias') <> 2 or k->'dias'->0 = k->'dias'->1 or exists (select from jsonb_array_elements_text(k->'dias') x where x !~ '^[0-6]$') then return null; end if;
     k := jsonb_build_object('t', 'fixa', 'dias', (select jsonb_agg(x::int order by x::int) from jsonb_array_elements_text(k->'dias') x));
@@ -92,14 +106,16 @@ begin
   return r || jsonb_build_object('ciclo', k);
 end $$;
 
-create or replace function public.ler_escala(chave text, desde timestamptz default null) returns jsonb
+drop function if exists public.ler_escala(text, timestamptz);
+create or replace function public.ler_escala(chave text, desde timestamptz default null, area text default 'manut') returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
+#variable_conflict use_variable
 declare p text := pneus.papel_de(chave);
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   return jsonb_build_object('agora', now(),
-    'itens', coalesce((select jsonb_agg(to_jsonb(c) - 'criado_por') from pneus.colaboradores c where desde is null or c.alterado > desde - interval '15 seconds'), '[]'::jsonb),
-    'ajustes', coalesce((select jsonb_agg(pneus.esc_ajuste_json(a, p)) from pneus.escala_ajustes a where (desde is null and a.anulado_em is null) or a.alterado > desde - interval '15 seconds'), '[]'::jsonb));
+    'itens', coalesce((select jsonb_agg(to_jsonb(c) - 'criado_por') from pneus.colaboradores c where c.area = area and (desde is null or c.alterado > desde - interval '15 seconds')), '[]'::jsonb),
+    'ajustes', coalesce((select jsonb_agg(pneus.esc_ajuste_json(a, p)) from pneus.escala_ajustes a join pneus.colaboradores c on c.id = a.colaborador and c.area = area where (desde is null and a.anulado_em is null) or a.alterado > desde - interval '15 seconds'), '[]'::jsonb));
 end $$;
 
 -- o que mudou para um colaborador, no formato da leitura
@@ -117,7 +133,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   p text := pneus.papel_de(chave); quem text := left(trim(coalesce(usuario, '')), 80); a pneus.colaboradores; o pneus.colaboradores; c pneus.colaboradores;
   mat text := trim(coalesce(dados->>'matricula', '')); nm text := left(regexp_replace(trim(coalesce(dados->>'nome', '')), '\s+', ' ', 'g'), 120); mot text := left(trim(coalesce(dados->>'motivo', '')), 500);
-  ini date; de date; n jsonb; u jsonb; nv jsonb; novo boolean;
+  ini date; de date; n jsonb; u jsonb; nv jsonb; novo boolean; ar text;
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
@@ -127,19 +143,24 @@ begin
   if length(nm) < 2 then return jsonb_build_object('erro', 'nome'); end if;
   begin ini := (dados->>'inicio')::date; de := coalesce((dados->>'de')::date, ini); exception when others then return jsonb_build_object('erro', 'data'); end;
   if ini is null or ini < '2000-01-01' or ini > current_date + 1100 or de > current_date + 1100 then return jsonb_build_object('erro', 'data'); end if;
-  n := pneus.esc_limpa(dados); if n is null then return jsonb_build_object('erro', 'dados'); end if;
   select * into a from pneus.colaboradores x where x.id = id for update; novo := not found;
+  ar := case when not novo then a.area when dados->>'area' = 'op' then 'op' else 'manut' end; dados := dados || jsonb_build_object('area', ar);
+  if ar = 'op' then -- os DSR são os do grupo, nunca os que o aparelho mandar
+    if coalesce(dados->>'turno', '') not in ('Diurno', 'Noturno') or pneus.esc_grupo(dados->>'equipe') is null then return jsonb_build_object('erro', 'grupo'); end if;
+    dados := (dados - 'copia') || jsonb_build_object('ciclo', pneus.esc_grupo(dados->>'equipe'));
+  end if;
+  n := pneus.esc_limpa(dados); if n is null then return jsonb_build_object('erro', 'dados'); end if;
   if exists (select from pneus.colaboradores x where lower(x.matricula) = lower(mat) and not x.excluido and x.id <> id) then return jsonb_build_object('erro', 'repetida'); end if;
 
   if novo then
     if dados->>'copia' is not null then
-      select * into o from pneus.colaboradores x where x.id = dados->>'copia' and not x.excluido;
+      select * into o from pneus.colaboradores x where x.id = dados->>'copia' and x.area = ar and not x.excluido;
       if not found then return jsonb_build_object('erro', 'copia'); end if;
       u := coalesce(pneus.esc_vig_em(o.vig, ini), o.vig->0);
       n := n || jsonb_build_object('ciclo', u->'ciclo', 'calc', coalesce((u->>'calc')::boolean, false));
     end if;
-    insert into pneus.colaboradores (id, matricula, nome, inicio, vig, base, segue, criado_por)
-    values (id, mat, nm, ini, jsonb_build_array(jsonb_build_object('de', ini) || n), coalesce(o.base, '{}'), o.id, quem) returning * into c;
+    insert into pneus.colaboradores (id, area, matricula, nome, inicio, vig, base, segue, criado_por)
+    values (id, ar, mat, nm, ini, jsonb_build_array(jsonb_build_object('de', ini) || n), coalesce(o.base, '{}'), o.id, quem) returning * into c;
     if o.id is not null then
       insert into pneus.escala_ajustes (lote, colaborador, data, tipo, ini, fim, justificativa, criado_por)
       select 'copia-' || id, id, x.data, x.tipo, x.ini, x.fim, 'Copiado de ' || o.nome || ': ' || x.justificativa, quem from pneus.escala_ajustes x where x.colaborador = o.id and x.anulado_em is null and x.tipo <> 'ausencia' and x.data >= ini;
@@ -157,7 +178,7 @@ begin
   de := greatest(de, ini); u := pneus.esc_vig_em(nv, de);
   if (u - 'de' - 'calc') is distinct from n then
     if length(mot) < 5 then return jsonb_build_object('erro', 'motivo'); end if;
-    n := n || jsonb_build_object('de', de, 'calc', coalesce((u->>'calc')::boolean, false) or u->'ciclo' is distinct from n->'ciclo');
+    n := n || jsonb_build_object('de', de, 'calc', ar = 'manut' and (coalesce((u->>'calc')::boolean, false) or u->'ciclo' is distinct from n->'ciclo'));
     nv := (select coalesce(jsonb_agg(v order by v->>'de'), '[]'::jsonb) from jsonb_array_elements(nv) v where (v->>'de')::date < de) || jsonb_build_array(n);
   end if;
   if nv = a.vig and nm = a.nome and mat is not distinct from a.matricula and ini = a.inicio then return pneus.esc_volta(array[id]); end if;
@@ -187,8 +208,8 @@ begin
   u := pneus.esc_vig_em(a.vig, data);
   if not (u->>'ativo')::boolean then return jsonb_build_object('erro', 'inativo'); end if;
   if exists (select from pneus.colaboradores x where lower(x.matricula) = lower(mat) and not x.excluido) then return jsonb_build_object('erro', 'repetida'); end if;
-  insert into pneus.colaboradores (id, matricula, nome, inicio, vig, base, segue, substitui, criado_por)
-  values (id, mat, nm, data, jsonb_build_array(u || jsonb_build_object('de', data)), a.base, a.segue, sai, quem);
+  insert into pneus.colaboradores (id, area, matricula, nome, inicio, vig, base, segue, substitui, criado_por)
+  values (id, a.area, mat, nm, data, jsonb_build_array(u || jsonb_build_object('de', data)), a.base, a.segue, sai, quem);
   insert into pneus.escala_ajustes (lote, colaborador, data, tipo, ini, fim, justificativa, criado_por)
   select 'subst-' || id, id, x.data, x.tipo, x.ini, x.fim, 'Herdado de ' || a.nome || ': ' || x.justificativa, quem from pneus.escala_ajustes x where x.colaborador = sai and x.anulado_em is null and x.tipo <> 'ausencia' and x.data >= substituir_colaborador.data;
   update pneus.colaboradores x set alterado = clock_timestamp(),
@@ -272,21 +293,22 @@ begin
   return pneus.esc_volta(array[id]);
 end $$;
 
-create or replace function public.historico_escala(chave text, colaborador text default null) returns jsonb
+drop function if exists public.historico_escala(text, text);
+create or replace function public.historico_escala(chave text, colaborador text default null, area text default 'manut') returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_variable
 declare p text := pneus.papel_de(chave);
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
-  return jsonb_build_object('itens', coalesce((select jsonb_agg(to_jsonb(x) order by x.n desc) from (select h.*, c.nome from pneus.escala_auditoria h join pneus.colaboradores c on c.id = h.colaborador where colaborador is null or h.colaborador = colaborador order by h.n desc limit 300) x), '[]'::jsonb));
+  return jsonb_build_object('itens', coalesce((select jsonb_agg(to_jsonb(x) order by x.n desc) from (select h.*, c.nome from pneus.escala_auditoria h join pneus.colaboradores c on c.id = h.colaborador where case when colaborador is null then c.area = area else h.colaborador = colaborador end order by h.n desc limit 300) x), '[]'::jsonb));
 end $$;
 
 revoke all on all functions in schema pneus from public;
-revoke all on function public.ler_escala(text, timestamptz), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text) from public;
+revoke all on function public.ler_escala(text, timestamptz, text), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text, text) from public;
 do $$ begin
   if exists (select from pg_roles where rolname = 'anon') then
     revoke all on all functions in schema pneus from anon, authenticated;
-    grant execute on function public.ler_escala(text, timestamptz), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text) to anon, authenticated;
+    grant execute on function public.ler_escala(text, timestamptz, text), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text, text) to anon, authenticated;
   end if;
 end $$;

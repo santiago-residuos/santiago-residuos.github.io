@@ -45,17 +45,20 @@ if (!self.claude?.use && self.BANCO?.url) {
     anexar: (evento, nome, arquivo, usuario) => eEv('anexar_equipamento', { evento, nome, arquivo, usuario }),
     anexo: n => rpc('ver_anexo_equipamento', { n }), auditoria: id => rpc('auditoria_equipamento', { id }),
   };
-  // escala de trabalho
-  const esq = { c: new Map(), a: new Map(), v: 0 }; let sDesde = null, sOuve = null, sErro = 0;
-  function sPoe(r) { let n = 0; for (const c of r.itens) n += ePoe(esq.c, c); for (const a of r.ajustes) { if (a.anulado_em) n += esq.a.delete(a.id); else n += ePoe(esq.a, a); } if (n) esq.v++; return n; }
-  async function sPuxa() { let r; try { r = await rpc('ler_escala', { desde: sDesde }); } catch { if (!sErro) { sErro = 1; sOuve?.(esq); } return; } const v = sErro; sErro = 0; sDesde = r.agora; if (sPoe(r) || v) sOuve?.(esq); }
-  const sFaz = async (f, c) => { sPoe(await rpc(f, c)); };
-  const escala = {
-    ouvir: f => { sOuve = f; f(esq); }, get erro() { return sErro; },
-    gravar: (id, dados, usuario) => sFaz('gravar_colaborador', { id, dados, usuario }), substituir: (sai, id, matricula, nome, data, motivo, usuario) => sFaz('substituir_colaborador', { sai, id, matricula, nome, data, motivo, usuario }),
-    ajustar: (lote, itens, justificativa, usuario) => sFaz('ajustar_escala', { lote, itens, justificativa, usuario }), anular: (id, motivo, usuario) => sFaz('anular_ajuste', { id, motivo, usuario }),
-    excluir: (id, motivo, usuario) => sFaz('excluir_colaborador', { id, motivo, usuario }), historico: colaborador => rpc('historico_escala', { colaborador }),
-  };
+  // escalas de trabalho: Manutenção e Lavador (manut) e coleta (op), com as mesmas funções no banco
+  function fazEscala(area) {
+    const esq = { c: new Map(), a: new Map(), v: 0 }; let sDesde = null, sOuve = null, sErro = 0;
+    function sPoe(r) { let n = 0; for (const c of r.itens) n += ePoe(esq.c, c); for (const a of r.ajustes) { if (a.anulado_em) n += esq.a.delete(a.id); else n += ePoe(esq.a, a); } if (n) esq.v++; return n; }
+    async function puxa() { let r; try { r = await rpc('ler_escala', { desde: sDesde, area }); } catch { if (!sErro) { sErro = 1; sOuve?.(esq); } return; } const v = sErro; sErro = 0; sDesde = r.agora; if (sPoe(r) || v) sOuve?.(esq); }
+    const sFaz = async (f, c) => { sPoe(await rpc(f, c)); };
+    return {
+      puxa, ouvir: f => { sOuve = f; f(esq); }, get erro() { return sErro; },
+      gravar: (id, dados, usuario) => sFaz('gravar_colaborador', { id, dados: { ...dados, area }, usuario }), substituir: (sai, id, matricula, nome, data, motivo, usuario) => sFaz('substituir_colaborador', { sai, id, matricula, nome, data, motivo, usuario }),
+      ajustar: (lote, itens, justificativa, usuario) => sFaz('ajustar_escala', { lote, itens, justificativa, usuario }), anular: (id, motivo, usuario) => sFaz('anular_ajuste', { id, motivo, usuario }),
+      excluir: (id, motivo, usuario) => sFaz('excluir_colaborador', { id, motivo, usuario }), historico: colaborador => rpc('historico_escala', { colaborador, area }),
+    };
+  }
+  const escala = fazEscala('manut'), escalaOp = fazEscala('op');
   // estoque: além da leitura periódica, um canal do Supabase Realtime avisa na hora que algo mudou; o aviso não traz dados
   const est = { p: new Map(), f: new Map(), c: new Map(), l: new Map(), o: new Map(), b: new Map(), z: new Map(), m: new Map(), v: 0 }; let kDesde = null, kOuve = null, kErro = 0, kVivo = 0;
   function kPoe(r) { let n = 0; for (const [k, L] of [['p', r.produtos], ['f', r.fornecedores], ['c', r.clientes], ['l', r.locais], ['o', r.colaboradores || []], ['z', r.centros || []]]) for (const x of L) n += ePoe(est[k], x); for (const b of r.baixas || []) if (!est.b.has(b.mov + '|' + b.por_mov)) { est.b.set(b.mov + '|' + b.por_mov, b); n++; } for (const m of r.movimentos) if (!est.m.has(m.id)) { est.m.set(m.id, m); n++; } if (n) est.v++; return n; }
@@ -94,7 +97,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
   const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
   const db = {
-    get papel() { return papel; }, lavagens, equip, escala, estoque, operac,
+    get papel() { return papel; }, lavagens, equip, escala, escalaOp, estoque, operac,
     guardarFoto: (id, pneu, imagem) => rpc('guardar_foto', { id, pneu, imagem }),
     verFoto: async id => (await rpc('ver_foto', { id })).imagem,
     doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
@@ -103,8 +106,8 @@ if (!self.claude?.use && self.BANCO?.url) {
   async function abrir() {
     if (!chave) return { semAcesso: true };
     for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
-    await Promise.all([lPuxa(), ePuxa(), sPuxa(), kPuxa()]); kLiga();
-    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); sPuxa(); kPuxa(); if (/operacional/.test(location.hash)) oPuxa(!oDesde); } };
+    await Promise.all([lPuxa(), ePuxa(), escala.puxa(), escalaOp.puxa(), kPuxa()]); kLiga();
+    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); escala.puxa(); escalaOp.puxa(); kPuxa(); if (/operacional/.test(location.hash)) oPuxa(!oDesde); } };
     setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
     return db;
   }
