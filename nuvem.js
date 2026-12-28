@@ -6,7 +6,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   if (m) history.replaceState(null, '', location.pathname);
   const falha = (code, message = code) => Object.assign(new Error(message), { code });
   async function rpc(f, corpo) {
-    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), /foto|ver_|anexar|importar/.test(f) ? 60000 : 15000);
+    let r; const c = new AbortController(), t = setTimeout(() => c.abort(), /foto|ver_|anexar|importar|ler_fichas/.test(f) ? 60000 : 15000);
     try { r = await fetch(`${BANCO.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: BANCO.chavePublica }, body: JSON.stringify({ chave, ...corpo }) }); if (!r.ok) throw 0; r = await r.json(); }
     catch { throw falha('unavailable'); } finally { clearTimeout(t); }
     if (r.erro) throw Object.assign(falha({ chave: 'sem_acesso', descarte: 'descarte' }[r.erro] || 'invalid_argument'), { r });
@@ -75,10 +75,25 @@ if (!self.claude?.use && self.BANCO?.url) {
     encerrar: (mov, motivo, usuario) => kFaz('encerrar_epi', { mov, motivo, usuario }), gravar: (tabela, itens, usuario) => kFaz('gravar_estoque', { tabela, itens, usuario }), importar: (dados, usuario) => kFaz('importar_estoque', { dados, usuario }),
     checar: (campo, valor, id) => rpc('checar_estoque', { campo, valor, id }), auditoria: (antes_de, item) => rpc('auditoria_estoque', { antes_de, item }),
   };
+  // controle operacional: só busca quando a tela é aberta, e só o período pedido
+  const ops = { f: new Map(), r: {}, v: 0 }; let oDe = '', oAte = '', oDesde = null, oOuve = null, oErro = 0, oCarr = 0, oFila = 0;
+  const oNo = f => f.data >= oDe && f.data <= oAte, oPoe = f => { const a = ops.f.get(f.id); if (a && Date.parse(a.alterado) >= Date.parse(f.alterado)) return 0; if (f.situacao === 'excluida' || !oNo(f)) return +ops.f.delete(f.id); ops.f.set(f.id, f); return 1; };
+  const oResumo = async () => { const { meses, setores, ult, pendentes } = await rpc('resumo_fichas', {}); ops.r = { meses, setores, ult, pendentes }; ops.v++; };
+  async function oPuxa(tudo) {
+    if (!oDe) return; const de = oDe, ate = oAte, vez = tudo ? ++oFila : oFila; if (tudo) oCarr = 1;
+    try { const r = await rpc('ler_fichas', { de, ate, desde: tudo ? null : oDesde }); if (vez !== oFila) return; const v = oErro; oErro = 0; oCarr = 0; oDesde = r.agora; let n = 0; if (tudo) { ops.f = new Map(r.itens.map(f => [f.id, f])); ops.v++; n = 1; } else for (const f of r.itens) n += oPoe(f); if (n || tudo) { ops.v++; await oResumo(); } if (n || v) oOuve?.(ops); }
+    catch { if (vez !== oFila) return; oCarr = 0; const v = oErro; oErro = 1; if (tudo) oDesde = null; if (!v || tudo) oOuve?.(ops); }
+  }
+  const operac = {
+    ouvir: f => { oOuve = f; f(ops); }, get erro() { return oErro; }, get carregando() { return oCarr; },
+    periodo: (de, ate) => { if (de === oDe && ate === oAte) return; oDe = de; oAte = ate; ops.f = new Map(); ops.v++; oPuxa(true); }, recarrega: (de, ate) => { oDe = de; oAte = ate; return oPuxa(true); },
+    gravar: async (id, acao, dados, usuario) => { const { item } = await rpc('gravar_ficha', { id, acao, dados, usuario }); oPoe(item); ops.v++; await Promise.all([oResumo(), puxar()]).catch(() => {}); oOuve?.(ops); return item; },
+    importar: (dados, usuario) => rpc('importar_fichas', { dados, usuario }), auditoria: id => rpc('auditoria_ficha', { id }),
+  };
   async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
   const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
   const db = {
-    get papel() { return papel; }, lavagens, equip, escala, estoque,
+    get papel() { return papel; }, lavagens, equip, escala, estoque, operac,
     guardarFoto: (id, pneu, imagem) => rpc('guardar_foto', { id, pneu, imagem }),
     verFoto: async id => (await rpc('ver_foto', { id })).imagem,
     doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
@@ -88,7 +103,7 @@ if (!self.claude?.use && self.BANCO?.url) {
     if (!chave) return { semAcesso: true };
     for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
     await Promise.all([lPuxa(), ePuxa(), sPuxa(), kPuxa()]); kLiga();
-    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); sPuxa(); kPuxa(); } };
+    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); sPuxa(); kPuxa(); if (/operacional/.test(location.hash)) oPuxa(!oDesde); } };
     setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
     return db;
   }

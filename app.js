@@ -49,9 +49,9 @@ function aviso(m, desf) {
   if (desf) s.querySelector('button').onclick = () => { s.hidden = true; desf(); };
   clearTimeout(snT); snT = setTimeout(() => s.hidden = true, desf ? 9000 : 6000);
 }
-function entrarExemplo() { const e = gerarExemplo(); S.V = e.V; S.T = e.T; S.L = LAV.exemplo(); S.E = EQP.exemplo(); S.P = ESC.exemplo(); S.K = EST.exemplo(); S.modo = 'exemplo'; }
-let base = { V: new Map(), T: new Map(), L: new Map(), E: S.E, P: S.P, K: S.K }, LAV, EQP, ESC, EST;
-function sairExemplo() { if (S.modo !== 'exemplo') return; S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.modo = 'real'; try { localStorage.setItem('pneus-sem-exemplo', '1'); } catch {} if (/^v-|^pneu/.test(U.rota)) ir('veiculos'); render(); }
+function entrarExemplo() { const e = gerarExemplo(); S.V = e.V; S.T = e.T; S.L = LAV.exemplo(); S.E = EQP.exemplo(); S.P = ESC.exemplo(); S.K = EST.exemplo(); S.O = OPE.exemplo(); S.modo = 'exemplo'; }
+let base = { V: new Map(), T: new Map(), L: new Map(), E: S.E, P: S.P, K: S.K, O: S.O }, LAV, EQP, ESC, EST, OPE;
+function sairExemplo() { if (S.modo !== 'exemplo') return; S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.O = base.O; S.modo = 'real'; try { localStorage.setItem('pneus-sem-exemplo', '1'); } catch {} if (/^v-|^pneu/.test(U.rota)) ir('veiculos'); render(); }
 
 // --- seleção de dados pelos filtros ---
 const passaV = v => (!U.unid || v?.unid === U.unid) && (!U.tipo || v?.tipo === U.tipo);
@@ -331,7 +331,7 @@ const campos = {
 const vAjustes = () => `<div class="band"><div class="topo"><div><h1>Ajustes</h1></div></div><div class="gr"><form class="card c8" id="f-cfg" novalidate><header><h2>Limites e preços de referência</h2><p>Valem para todos os avisos, cores e previsões</p></header><div class="cp">${Object.entries(campos).map(([k, [n, h]]) => `<label class="f2">${n}<input id="c-${k}" inputmode="decimal" value="${num(S.cfg[k], S.cfg[k] % 1 ? 1 : 0)}"><small>${h}</small></label>`).join('')}</div><p class="err" id="cfg-err"></p><div class="row">${`<button class="btn">Salvar ajustes</button>`}</div></form>
   <div class="c4" style="display:grid;gap:16px;align-content:start"><section class="card"><header><h2>Planilhas</h2><p>Modelos prontos para preencher e cópia dos seus dados</p></header><div class="row">${btn('importar', 'upload_file', 'Importar', '', { tipo: 'veiculos' })}${baixar ? btn('exportar', 'download', 'Exportar tudo', 'ton') : ''}</div></section><section class="card"><header><h2>Frota de exemplo</h2><p>Dados inventados para explorar as telas. Nunca se misturam com os seus.</p></header><div>${S.modo === 'exemplo' ? btn('sairEx', 'logout', 'Sair do exemplo', 'ton') : btn('verEx', 'visibility', 'Ver exemplo', 'ton')}</div></section></div></div></div>`;
 
-const ROTAS = { painel: ['Painel', 'space_dashboard'], veiculos: ['Veículos', 'local_shipping'], pneus: ['Pneus', 'tire_repair'], previsao: ['Previsão', 'event_upcoming'], lavagens: ['Lavagens', 'local_car_wash'], equipamentos: ['Medição', 'handyman'], escala: ['Escala', 'calendar_month'], estoque: ['Estoque', 'inventory_2'], ajustes: ['Ajustes', 'tune'] };
+const ROTAS = { painel: ['Painel', 'space_dashboard'], operacional: ['Controle Operacional', 'fact_check'], veiculos: ['Veículos', 'local_shipping'], pneus: ['Pneus', 'tire_repair'], previsao: ['Previsão', 'event_upcoming'], lavagens: ['Lavagens', 'local_car_wash'], equipamentos: ['Medição', 'handyman'], escala: ['Escala', 'calendar_month'], estoque: ['Estoque', 'inventory_2'], ajustes: ['Ajustes', 'tune'] };
 // menu principal: as telas de pneus ficam reunidas em Borracharia, com navegação própria no topo
 const BORR = ['painel', 'veiculos', 'pneus', 'previsao', 'ajustes'], MENU = { painel: ['Borracharia', 'tire_repair'], ...Object.fromEntries(Object.entries(ROTAS).filter(([k]) => !BORR.includes(k))) };
 const menuB = (at, aba, so) => `<div class="abas" role="group" aria-label="Borracharia">${Object.entries(ABAS).filter(([k]) => !so || k === 'geral').map(([k, [n, i]]) => `<button type="button" data-a="aba" data-k="${k}" aria-pressed="${aba === k}">${ic(i)}${n}</button>`).join('')}${BORR.slice(1).map(k => `<a href="#${k}"${k === at ? ' aria-current="page"' : ''}>${ROTAS[k][0]}</a>`).join('')}</div>`;
@@ -345,13 +345,13 @@ function pintaCampo() {
   if (S.modo === 'carregando') return;
   const manut = '<a class="btn yel" href="manutencao/">' + ic('build') + 'Manutenção</a>';
   const f = document.activeElement?.id === 'q-v' && $('q-v').selectionStart, q = chave(U.qv), V = veics().filter(v => !q || [v.placa, v.frota, v.tipo].some(x => chave(x).includes(q))), hj = v => (ultimaInsp(v) || (v.log || []).at(-1)?.d) === hoje(), feitos = veics().filter(hj).length;
-  main.innerHTML = `<div class="band hero"><div class="row" style="margin-bottom:14px">${btn('ir', 'local_car_wash', `Lavagens${LAV.nAbertas() ? ` (${LAV.nAbertas()} em andamento)` : ''}`, 'yel', { r: 'lavagens' })}${btn('ir', 'handyman', 'Equipamentos', 'yel', { r: 'equipamentos' })}${btn('ir', 'calendar_month', 'Escala', 'yel', { r: 'escala' })}${btn('ir', 'inventory_2', 'Estoque', 'yel', { r: 'estoque' })}${manut}</div><h1>Inspeção de pneus</h1><p class="mut" style="margin:6px 0 16px">${feitos} de ${S.V.size} veículos com lançamento hoje</p><label class="busca" style="display:block">${ic('search')}<input id="q-v" type="search" placeholder="Prefixo ou placa" aria-label="Buscar veículo" value="${esc(U.qv)}"></label></div><div class="band"><div class="vs">${V.map(v => { const n = pneusDe(v.id).length, d = ultimaInsp(v); return `<button type="button" class="vc" data-a="campo" data-id="${esc(v.id)}"><span class="pal">${lado(v)}</span><span class="tx"><h3>${esc(v.frota || v.placa)}</h3><p>${esc([v.placa || 'Sem placa', v.tipo].join(' · '))}</p><span class="pe">${hj(v) ? tag(0, 'Lançado hoje') : `<span class="tag">${n ? d ? 'Última em ' + dbr(d).slice(0, 5) : 'Nunca inspecionado' : 'Só hodômetro'}</span>`}</span></span></button>`; }).join('')}</div>${V.length ? '' : vazio('search_off', 'Nenhum veículo encontrado', 'Confira o prefixo.')}</div>`;
+  main.innerHTML = `<div class="band hero"><div class="row" style="margin-bottom:14px">${btn('ir', 'local_car_wash', `Lavagens${LAV.nAbertas() ? ` (${LAV.nAbertas()} em andamento)` : ''}`, 'yel', { r: 'lavagens' })}${btn('ir', 'fact_check', 'Controle Operacional', 'yel', { r: 'operacional' })}${btn('ir', 'handyman', 'Equipamentos', 'yel', { r: 'equipamentos' })}${btn('ir', 'calendar_month', 'Escala', 'yel', { r: 'escala' })}${btn('ir', 'inventory_2', 'Estoque', 'yel', { r: 'estoque' })}${manut}</div><h1>Inspeção de pneus</h1><p class="mut" style="margin:6px 0 16px">${feitos} de ${S.V.size} veículos com lançamento hoje</p><label class="busca" style="display:block">${ic('search')}<input id="q-v" type="search" placeholder="Prefixo ou placa" aria-label="Buscar veículo" value="${esc(U.qv)}"></label></div><div class="band"><div class="vs">${V.map(v => { const n = pneusDe(v.id).length, d = ultimaInsp(v); return `<button type="button" class="vc" data-a="campo" data-id="${esc(v.id)}"><span class="pal">${lado(v)}</span><span class="tx"><h3>${esc(v.frota || v.placa)}</h3><p>${esc([v.placa || 'Sem placa', v.tipo].join(' · '))}</p><span class="pe">${hj(v) ? tag(0, 'Lançado hoje') : `<span class="tag">${n ? d ? 'Última em ' + dbr(d).slice(0, 5) : 'Nunca inspecionado' : 'Só hodômetro'}</span>`}</span></span></button>`; }).join('')}</div>${V.length ? '' : vazio('search_off', 'Nenhum veículo encontrado', 'Confira o prefixo.')}</div>`;
   $('aviso').innerHTML = S.lento ? '<div class="band"><div><p>Sem conexão com o banco. Aguarde o sinal voltar antes de lançar.</p></div></div>' : '';
   if (f !== false && $('q-v')) { $('q-v').focus({ preventScroll: true }); try { $('q-v').setSelectionRange(f, f); } catch {} }
 }
 const render = () => { cancelAnimationFrame(rq); rq = requestAnimationFrame(pinta); };
 function pinta() {
-  if (S.campo && !['lavagens', 'equipamentos', 'escala', 'estoque'].includes(U.rota)) return pintaCampo();
+  if (S.campo && !['lavagens', 'equipamentos', 'escala', 'estoque', 'operacional'].includes(U.rota)) return pintaCampo();
   const at = U.rota.startsWith('v-') ? 'veiculos' : U.rota;
   $('nav').innerHTML = `<div class="marca"><picture><source srcset="marca/santiago-branco.svg" media="(prefers-color-scheme:dark)"><img src="marca/santiago-verde.svg" alt="Santiago logística e serviços"></picture></div><button type="button" class="fab" data-a="add" aria-label="Adicionar">${ic('add')}</button>` + Object.entries(MENU).map(([k, [n, i]]) => `<a href="#${k}"${k === (BORR.includes(at) ? 'painel' : at) ? ' aria-current="page"' : ''}>${ic(i)}${n}</a>`).join('') + (self.BANCO && !self.BANCO.semFrota ? `<a href="manutencao/">${ic('build')}Manutenção</a>` : '');
   $('aviso').innerHTML = S.modo === 'exemplo' ? `<div class="band"><div><p><b>Frota de exemplo.</b> Os dados são inventados e nada é gravado.</p><div class="row">${btn('importar', 'upload_file', 'Importar minha frota', '', { tipo: 'veiculos' })}${btn('novoV', '', 'Cadastrar um veículo', 'txt')}</div></div></div>`
@@ -360,8 +360,8 @@ function pinta() {
   const f = document.activeElement, foco = main.contains(f) && f.id && [f.id, f.selectionStart, f.selectionEnd];
   if (U.rota === 'ajustes' && foco && f.closest('#f-cfg')) return; // não apaga o que está sendo digitado
   LIN.clear(); ro.disconnect();
-  const zero = !S.V.size && !S.T.size && !['ajustes', 'equipamentos', 'escala', 'estoque'].includes(U.rota);
-  main.innerHTML = subNav(at, at === 'painel' && !zero) + (zero ? inicio() : U.rota.startsWith('v-') ? vVeiculo(U.rota.slice(2)) : { painel: vPainel, veiculos: vVeiculos, pneus: vPneus, previsao: vPrevisao, lavagens: LAV.tela, equipamentos: EQP.tela, escala: ESC.tela, estoque: EST.tela, ajustes: vAjustes }[U.rota]());
+  const zero = !S.V.size && !S.T.size && !['ajustes', 'equipamentos', 'escala', 'estoque', 'operacional'].includes(U.rota);
+  main.innerHTML = subNav(at, at === 'painel' && !zero) + (zero ? inicio() : U.rota.startsWith('v-') ? vVeiculo(U.rota.slice(2)) : { painel: vPainel, veiculos: vVeiculos, pneus: vPneus, previsao: vPrevisao, lavagens: LAV.tela, equipamentos: EQP.tela, escala: ESC.tela, estoque: EST.tela, operacional: OPE.tela, ajustes: vAjustes }[U.rota]());
   main.querySelectorAll('.stack td').forEach(td => td.dataset.l = td.closest('table').rows[0].cells[td.cellIndex].textContent);
   const abs = main.querySelector('.abas'), aba = abs?.querySelector('[aria-pressed=true],[aria-current]'); if (aba) abs.scrollLeft = aba.offsetLeft - abs.offsetLeft - (abs.clientWidth - aba.offsetWidth) / 2;
   main.querySelectorAll('.lin').forEach(s => ro.observe(s)); ESC.pronto();
@@ -618,6 +618,8 @@ ESC = moduloEscala({ $, main, dlg, esc, ic, btn, inp, val, abrir, fechar, aviso,
 Object.assign(A, ESC.acoes); Object.assign(FORMS, ESC.formularios);
 EST = moduloEstoque({ $, main, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, ir, cartao, semDados, barras, colunas, vazio, unicos, veics, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
 Object.assign(A, EST.acoes); Object.assign(FORMS, EST.formularios);
+OPE = moduloOperacional({ $, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, cartao, semDados, barras, colunas, tabela, vazio, unicos, veics, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
+Object.assign(A, OPE.acoes); Object.assign(FORMS, OPE.formularios);
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { if (IMP?.gravando) return; A[b.dataset.a]?.(b.dataset); } });
 document.addEventListener('input', e => { if (e.target.id === 'q-v') { U.qv = e.target.value; render(); } if (e.target.id === 'q-t') { U.qt = e.target.value; U.lim = 60; render(); } });
 document.addEventListener('change', e => { if (e.target.id === 'pv-cam' || e.target.id === 'pv-arq') return fotoEscolhida(e.target.files[0]); const k = { 'f-marca': 'marca', 'f-unid': 'unid', 'f-tipo': 'tipo', 'f-cc': 'cc', 'f-per': 'per' }[e.target.id]; if (k) { U[k] = k === 'per' ? +e.target.value : e.target.value; render(); } });
@@ -647,7 +649,7 @@ const usar = n => self.claude?.use ? self.claude.use(n).catch(() => null) : Prom
 function decide() {
   if (S.modo !== 'carregando') return;
   let sem; try { sem = localStorage.getItem('pneus-sem-exemplo'); } catch {}
-  S.modo = 'real'; if (!S.campo && !base.V.size && !base.T.size && !sem) entrarExemplo(); else { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; }
+  S.modo = 'real'; if (!S.campo && !base.V.size && !base.T.size && !sem) entrarExemplo(); else { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.O = base.O; }
   render(); restaurar();
 }
 async function iniciar() {
@@ -660,7 +662,7 @@ async function iniciar() {
   const ouvir = c => db.collection(COL[c]).onSnapshot(s => {
     // durante uma gravação em lote cada retorno já traz as mudanças locais
     base[c] = new Map(s.docs.map(d => [d.id, d.data()])); if (S.modo === 'real') { S[c] = base[c]; render(); }
-    if (S.modo === 'exemplo' && base[c].size && !s.metadata.fromCache && !chegou[c]) { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.modo = 'real'; render(); }
+    if (S.modo === 'exemplo' && base[c].size && !s.metadata.fromCache && !chegou[c]) { S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.K = base.K; S.O = base.O; S.modo = 'real'; render(); }
     if (!s.metadata.fromCache || s.docs.length) chegou[c] = 1;
     if (chegou.V && chegou.T) { clearTimeout(prazo); S.lento = 0; decide(); }
   }, e => { clearTimeout(prazo); if (S.modo === 'carregando') main.innerHTML = `<p class="carga">${esc(erroTxt(e))} Recarregue a página para tentar de novo.</p>`; else { S.lento = 1; render(); } });
@@ -669,6 +671,7 @@ async function iniciar() {
   db.equip?.ouvir(m => { base.E = m; if (S.modo === 'real') { S.E = m; render(); } });
   db.escala?.ouvir(m => { base.P = m; if (S.modo === 'real') { S.P = m; render(); } });
   db.estoque?.ouvir(m => { base.K = m; if (S.modo === 'real') { S.K = m; if (!S.campo || U.rota === 'estoque') render(); } });
+  db.operac?.ouvir(m => { base.O = m; if (S.modo === 'real') { S.O = m; if (U.rota === 'operacional') render(); } });
   db.doc('config/geral').onSnapshot(s => { if (s.exists) { S.cfg = { ...CFG0, ...s.data() }; render(); } }, () => {});
 }
 if (location.hash) { const r = location.hash.slice(1); if (ROTAS[r] || r.startsWith('v-')) U.rota = r; }
