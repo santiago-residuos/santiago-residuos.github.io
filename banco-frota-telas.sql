@@ -138,7 +138,7 @@ begin
         'consertos', (select count(*) from frota.pneu_consertos y where y.id_pneu = p.id_pneu)) order by p.numero_fogo)
       from frota.pneus p join frota.vw_pneu_km k using (id_pneu) left join frota.pneu_vidas z on z.id_pneu = p.id_pneu and z.vida = p.vida_atual left join frota.pneu_movimentacoes m on m.id_movimentacao = k.id_movimentacao cross join lateral frota.regra_pneu(p) g where p.ativo), '[]'),
     'par_pneu', (select jsonb_agg(to_jsonb(x)) from frota.pneu_parametros_modelo x), 'calib', coalesce((select jsonb_agg(to_jsonb(x) - 'prefixo') from frota.vw_calibracao x), '[]'),
-    'prev', coalesce((select jsonb_agg(to_jsonb(x) - 'nome' - 'prefixo' - 'medidas' - 'vencida' - 'proxima') from frota.vw_preventivas x), '[]'), 'planos', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em' order by x.nome) from frota.planos_preventiva x where x.ativo), '[]'),
+    'prev', coalesce((select jsonb_agg(to_jsonb(x) - '{nome,prefixo,medidas,vencida,proxima,km_total,h_total,aviso_km,aviso_h}'::text[]) from frota.vw_preventivas x), '[]'), 'planos', coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em' order by x.nome) from frota.planos_preventiva x where x.ativo), '[]'),
     'docs', case when doc then coalesce((select jsonb_agg(to_jsonb(x) order by x.vencimento) from frota.veiculo_documentos x where x.ativo), '[]') else '[]' end,
     'laudos', coalesce((select jsonb_agg(to_jsonb(x) order by x.data desc) from (select * from frota.laudos_preditiva y order by y.data desc limit 200) x), '[]'),
     'falhas', (select jsonb_agg(jsonb_build_array(x.id_falha, x.id_pai, x.nivel, x.nome) order by x.nivel, x.nome) from frota.arvore_falhas x where x.ativo),
@@ -257,8 +257,8 @@ begin
     perform frota.verificar_vencimentos(v);
   when 'plano' then
     perform frota.exige(plan, 'editar planos');
-    if num_nonnulls((d->>'intervalo_km')::numeric, (d->>'intervalo_h')::numeric, (d->>'intervalo_dias')::numeric) = 0 then perform frota.falha('Informe ao menos um intervalo: km, horas ou dias.'); end if;
-    id := frota.grava('planos_preventiva', 'id_plano', id, d, array['nome', 'modelo', 'categoria', 'id_veiculo', 'intervalo_km', 'intervalo_h', 'intervalo_dias', 'itens', 'hh_estimado', 'ativo']); r := jsonb_build_object('id', id);
+    if num_nonnulls(nullif(d->>'intervalo_km', ''), nullif(d->>'intervalo_h', ''), nullif(d->>'intervalo_dias', '')) = 0 then perform frota.falha('Informe ao menos um intervalo: km, horas ou dias.'); end if;
+    id := frota.grava('planos_preventiva', 'id_plano', id, d, array['nome', 'modelo', 'categoria', 'id_veiculo', 'intervalo_km', 'intervalo_h', 'intervalo_dias', 'primeiro_km', 'fonte', 'itens', 'hh_estimado', 'ativo']); r := jsonb_build_object('id', id);
     if coalesce((d->>'aplicar')::boolean, false) then r := r || jsonb_build_object('veiculos', frota.aplicar_plano(id)); end if; perform frota.verificar_vencimentos();
   when 'plano_veiculo' then
     perform frota.exige(plan, 'ajustar planos');
