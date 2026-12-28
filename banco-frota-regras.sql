@@ -331,7 +331,7 @@ drop view if exists frota.vw_preventivas;
 create view frota.vw_preventivas with (security_invoker = true) as
   select z.*, case when z.vencida then 'Vencida' when z.proxima then 'Próxima' when z.medidas = 0 then 'Sem dados' else 'Em dia' end as situacao from (
     select y.*, num_nonnulls(y.falta_km, y.falta_h, y.falta_dias) as medidas, coalesce(y.falta_km <= 0, false) or coalesce(y.falta_h <= 0, false) or coalesce(y.falta_dias < 0, false) as vencida,
-      coalesce(y.falta_km <= y.aviso_km, false) or coalesce(y.falta_h <= y.aviso_h, false) or coalesce(y.falta_dias <= frota.par('aviso_preventiva_dias'), false) as proxima from (
+      coalesce(y.falta_km <= y.aviso_km, false) or coalesce(y.falta_h <= y.aviso_h, false) or coalesce(y.falta_dias <= least(frota.par('aviso_preventiva_dias'), ceil((y.vence_em - y.ultima_data) * frota.par('aviso_preventiva_pct') / 100)), false) as proxima from (
       select x.*, x.vence_km - x.km_total as falta_km, x.vence_h - x.h_total as falta_h, x.vence_em - pneus.est_hoje() as falta_dias from (
         select p.id_plano, p.nome, v.id_veiculo, v.prefixo, pv.ultima_data, pv.ultimo_km, pv.ultima_h, k.km_total, k.h_total, pv.ultima_data + p.intervalo_dias as vence_em, pv.ultima_h + p.intervalo_h as vence_h,
           case when p.segue_tabela and pv.ultimo_km = 0 then coalesce(p.primeiro_km, p.intervalo_km) else pv.ultimo_km + p.intervalo_km end as vence_km,
