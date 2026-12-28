@@ -79,6 +79,18 @@ begin
   return f;
 end $$;
 
+-- O serviço e o caminhão têm que ser do mesmo centro de custo. Devolve o motivo da recusa, ou nulo quando está certo.
+create or replace function pneus.ficha_centro(f pneus.fichas) returns text language plpgsql stable set search_path = '' as $$
+declare cc text; s text := case f.servico when 'dom' then 'cc2' when 'dif' then 'cc1' when 'rsi' then 'cc3' when 'rst' then 'cc3' when 'sel' then 'cc5' end; n text;
+begin
+  if f.vid is null then return format('O caminhão %s não está no cadastro de veículos. Corrija o prefixo ou cadastre o caminhão com o centro de custo dele.', f.frota); end if;
+  select nullif(d.dados->>'cc', '') into cc from pneus.docs d where d.colecao = 'veiculos' and d.id = f.vid;
+  if cc is null then return format('O caminhão %s está sem centro de custo. Informe o centro no cadastro dele, em Veículos, para poder salvar.', f.frota); end if;
+  if cc = s or (s is null and cc not in ('cc1', 'cc2', 'cc3', 'cc5')) then return null; end if;
+  select c.nome into n from pneus.est_centros c where c.id = cc;
+  return format('O caminhão %s é do centro de custo %s, que não é o do serviço escolhido. Corrija o serviço ou o prefixo para poder salvar.', f.frota, coalesce(n, cc));
+end $$;
+
 create or replace function public.ler_fichas(chave text, de date, ate date, desde timestamptz default null) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
@@ -138,6 +150,7 @@ begin
   else
     begin f := pneus.ficha_le(f, dados - 'nota'); exception when others then return jsonb_build_object('erro', 'dados'); end;
     if f.data is null or f.frota is null or f.servico is null or f.servico not in ('dom', 'dif', 'rsi', 'rst', 'sel', 'out') or f.turno not in ('D', 'N') then return jsonb_build_object('erro', 'falta', 'campos', to_jsonb(array['data', 'frota', 'servico'])); end if;
+    k := pneus.ficha_centro(f); if k is not null then return jsonb_build_object('erro', 'centro', 'motivo', k); end if;
     if exists (select from pneus.fichas x where x.id <> f.id and x.situacao <> 'excluida' and x.frota = f.frota and x.data = f.data and x.saida = f.saida and x.km_ini = f.km_ini) then return jsonb_build_object('erro', 'repetida'); end if;
     if acao = 'fechar' or f.situacao = 'fechada' then
       foreach k in array array['turno', 'setor', 'motorista', 'saida', 'chegada', 'km_ini', 'km_fim'] loop if to_jsonb(f)->>k is null then falta := falta || k; end if; end loop;

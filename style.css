@@ -297,3 +297,4 @@ body.campo #topo{padding-bottom:12px}
 .card.opx{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.opx h3{margin:0}.opx p{margin:2px 0 0}.opx .btn{flex:none}
 #nav a .lg{font-style:normal}@media(max-width:760px){#nav a .lg{display:none}#nav a{flex:1 1 auto;font-size:clamp(9px,2.55vw,11.5px);letter-spacing:-.02em;white-space:nowrap}#nav a .i{justify-self:center}}
 @media(max-width:375px){#nav a{letter-spacing:-.045em}#nav{padding-left:2px;padding-right:2px}}
+.opcc{margin:0;padding:12px 14px;border-radius:14px;background:light-dark(#fde4e1,#4a1a17);color:light-dark(#8c1d18,#ffdad6);font-weight:600;font-size:15px;display:flex;gap:10px;align-items:flex-start}.opcc[hidden]{display:none}.opcc .i{flex:none}.fio [aria-invalid=true]{border-color:light-dark(#b3261e,#ffb4ab);box-shadow:inset 0 0 0 2px light-dark(#b3261e,#ffb4ab)}

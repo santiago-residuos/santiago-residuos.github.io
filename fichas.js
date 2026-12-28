@@ -2,6 +2,8 @@
 const SERV = { dom: 'Domiciliar', dif: 'Difícil acesso', rsi: 'RSSS infectante', rst: 'RSSS tratados', sel: 'Seletiva', out: 'Outros' };
 // o que muda de um serviço para outro: horímetro e pesagem com tíquete obrigatórios, grupo do resíduo e o peso acima do qual a tela avisa
 const REGRA = { dom: { hor: 1, pes: 1, max: 12500 }, dif: { hor: 1, pes: 1, max: 5500 }, rsi: { hor: 1, peso: 1, grupo: 1, max: 3500 }, rst: { hor: 1, peso: 1, grupo: 1, max: 3500 }, sel: { max: 2500 }, out: { max: 15000 } };
+// centro de custo de cada serviço, igual a pneus.ficha_centro no banco. Outros aceita só caminhão de centro sem serviço próprio, como o de RCC
+const CC_SERV = { dom: 'cc2', dif: 'cc1', rsi: 'cc3', rst: 'cc3', sel: 'cc5' }, servDoCc = (s, cc) => !!cc && (s === 'out' ? !Object.values(CC_SERV).includes(cc) : CC_SERV[s] === cc);
 const horaMin = s => s ? +s.slice(0, 2) * 60 + +s.slice(3, 5) : null, minutos = (a, b) => a && b ? (horaMin(b) - horaMin(a) + 1440) % 1440 : null; // passa da meia-noite
 const hTxt = m => m == null ? '–' : `${Math.floor(m / 60)}h${String(Math.round(m % 60)).padStart(2, '0')}`;
 // "1508", "15:08", "15h08", "11;46" e "10;25" viram 15:08, 11:46 e 10:25; NaN quando não dá para entender
