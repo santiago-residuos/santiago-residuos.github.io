@@ -60,7 +60,7 @@ function lerFichas(wb, X, servico) {
       rel.linhas++; let data = D[i], nota = ''; const frota = txt(x.g('frota')).toUpperCase(), vg = n(x.g('vg'));
       if (data && so && +data.slice(5, 7) !== so) { const c = data.slice(0, 5) + String(so).padStart(2, '0') + data.slice(7), a = D.slice(0, i).findLast(y => y && +y.slice(5, 7) === so), b = D.slice(i + 1).find(y => y && +y.slice(5, 7) === so); if (a && b && c >= a && c <= b) { nota = `Data ${dbr(data)} corrigida para ${dbr(c)} na importação (aba ${nome.trim()}, linha ${x.n})`; rel.datas.push(`${frota}: ${dbr(data)} virou ${dbr(c)}`); data = c; } }
       const v = {}; for (const k of ['ih', 'fh', 'bh', 'dh']) { const h = hora(x.g(k)); if (h) v[k] = h; } for (const k of ['ik', 'fk', 'bk', 'dk', 'p']) { const y = n(x.g(k)); if (y) v[k] = y; }
-      const tq = txt(x.g('t')), gr = tq.match(/^grupo\s*(\w+)/i); if (gr) v.g = gr[1].toUpperCase(); else if (tq && tq !== '0') v.t = tq.toUpperCase();
+      const tq = txt(x.g('t')), gr = tq.match(/^grupo\s*(\w+)\s*(.*)/i); if (gr) { v.g = gr[1].toUpperCase(); if (gr[2]) v.t = gr[2].toUpperCase(); } else if (tq && tq !== '0') v.t = tq.toUpperCase();
       const ki = n(x.g('km_ini')), kf = n(x.g('km_fim')), sai = hora(x.g('saida')), ult = abertas.get(frota), continua = ult && (vg !== 1 || vg == null) && !sai && !ki && (!data || Math.abs(dt(data) - dt(ult.data)) <= 864e5);
       if (continua || (ult && vg > 1 && ki && ki === ult.km_ini && data === ult.data)) { if (Object.keys(v).length) ult.viagens.push(v); return; }
       if (ult && ki && ki === ult.km_ini && sai === ult.saida && data === ult.data) { // a mesma saída digitada em duas linhas: completa a primeira

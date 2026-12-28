@@ -294,3 +294,6 @@ body.campo #topo{padding-bottom:12px}
 .opi{margin-top:12px}.opi p{margin-top:8px}.opras{justify-content:space-between}.aud{list-style:none;padding:0;display:grid;gap:8px;font-size:14px}.db>.fic+.fic,.db>.scroll,.db>.scroll+.fic{margin-top:14px}
 @media(min-width:1100px){.ins.opk{grid-template-columns:repeat(5,minmax(0,1fr))!important}.ins.opk .dest{grid-column:auto}}.cp label small:empty{display:none}
 @media(max-width:760px){.opv{grid-template-rows:none!important;grid-auto-flow:row!important}.df:has([data-a=opDepois]){display:grid;grid-template-columns:1fr 1fr;gap:8px}.df:has([data-a=opDepois]) .btn{padding-inline:10px;font-size:14px;line-height:1.2}.df:has([data-a=opDepois]) #fok{grid-column:1/-1}.fio .f1{grid-column:span 3}.fio .f2{grid-column:span 3}.fio .opar{grid-column:span 6}.opv{grid-template-columns:repeat(2,minmax(0,1fr))}.opfil{flex-wrap:wrap}.opfil select{flex:1 1 44%}}
+.card.opx{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.opx h3{margin:0}.opx p{margin:2px 0 0}.opx .btn{flex:none}
+#nav a .lg{font-style:normal}@media(max-width:760px){#nav a .lg{display:none}#nav a{flex:1 1 auto;font-size:clamp(9px,2.55vw,11.5px);letter-spacing:-.02em;white-space:nowrap}#nav a .i{justify-self:center}}
+@media(max-width:375px){#nav a{letter-spacing:-.045em}#nav{padding-left:2px;padding-right:2px}}

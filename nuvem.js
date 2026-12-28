@@ -88,6 +88,7 @@ if (!self.claude?.use && self.BANCO?.url) {
     ouvir: f => { oOuve = f; f(ops); }, get erro() { return oErro; }, get carregando() { return oCarr; },
     periodo: (de, ate) => { if (de === oDe && ate === oAte) return; oDe = de; oAte = ate; ops.f = new Map(); ops.v++; oPuxa(true); }, recarrega: (de, ate) => { oDe = de; oAte = ate; return oPuxa(true); },
     gravar: async (id, acao, dados, usuario) => { const { item } = await rpc('gravar_ficha', { id, acao, dados, usuario }); oPoe(item); ops.v++; await Promise.all([oResumo(), puxar()]).catch(() => {}); oOuve?.(ops); return item; },
+    buscar: async (de, ate) => (await rpc('ler_fichas', { de, ate, desde: null })).itens,
     importar: (dados, usuario) => rpc('importar_fichas', { dados, usuario }), auditoria: id => rpc('auditoria_ficha', { id }),
   };
   async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
