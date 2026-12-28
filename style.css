@@ -263,6 +263,12 @@ body.campo #topo{padding-bottom:12px}
 .sub{background:var(--hero);color:var(--onhero);padding:12px clamp(16px,3vw,40px) 0}.sub>div{max-width:1320px;margin-inline:auto;display:flex;gap:4px;align-items:center;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hero2)}.sub b{font-size:17px;margin-right:18px}
 .sub a{display:inline-flex;align-items:center;gap:7px;min-height:46px;padding:0 14px;color:var(--herom);text-decoration:none;font-weight:600;font-size:15px;white-space:nowrap;border-bottom:3px solid transparent;border-radius:8px 8px 0 0}.sub a .i{font-size:20px}.sub a:hover{color:var(--onhero);background:var(--hero2)}.sub a[aria-current]{color:var(--onhero);border-color:var(--yel)}.sub+.hero{padding-top:20px}
 @media(max-width:760px){#nav:has([href="manutencao/"]) a{flex:1 1 auto}.sub{padding-top:0}.sub>div{justify-content:space-between;gap:0}.sub b,.sub a .i{display:none}.sub a{padding:0 7px;font-size:14px}#nav a{font-size:12px;letter-spacing:0}#nav a .i{width:52px}}
+/* painel: áreas e filtros na mesma linha */
+.opc{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.opc .abas{margin:0!important;min-width:0}.opc .fil{gap:6px;margin-left:auto}.opc+.mapa{margin-top:20px!important}
+@media(min-width:1260px){.opc{flex-wrap:nowrap}.opc .abas{gap:2px;flex:none}.opc .fil{min-width:0}.opc .abas button{padding:8px 11px;font-size:14px;gap:6px}.opc .abas .i{display:none}.opc .fil{flex-wrap:nowrap}.opc .fil select{field-sizing:content;max-width:190px;padding-left:12px;font-size:14px;text-overflow:ellipsis}}
+@media(min-width:1260px) and (max-width:1450px){.opc{gap:8px}.opc .abas{gap:0}.opc .abas button{padding:8px;font-size:13.5px}.opc .fil{gap:4px}.opc .fil select{padding-inline:10px 6px;font-size:13.5px}}
+@media(min-width:1560px){.opc .abas .i{display:block}}
+@media(max-width:760px){.opc{display:grid;grid-template-columns:minmax(0,1fr)}.opc .fil{order:-1;margin:0}}
 /* estoque */
 .ekc{background:var(--critbg)!important}.ekc .nm .i{color:var(--crit)!important}.ekc .sb{color:var(--ink)!important}.ekv{display:inline-flex;align-items:center;gap:6px;margin-left:10px;font-weight:600;color:var(--onhero)}.ekv::before{content:"";width:9px;height:9px;border-radius:50%;background:#6fdc80}
 .ekm{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ekm>span:nth-child(2){flex:1 1 260px}.ekm .i{margin:0}

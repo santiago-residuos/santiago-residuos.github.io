@@ -1,5 +1,5 @@
 // Guarda as telas no aparelho para abrir sem internet. Os dados ficam no IndexedDB (nucleo.js), não aqui.
-const V = 'manut-29', BASE = ['./', '../config.js?v=29', '../style.css?v=29', 'estilo.css?v=29', 'nucleo.js?v=29', 'telas.js?v=29', 'painel.js?v=29', 'gestao.js?v=29', 'acoes.js?v=29', 'jsqr.min.js', 'qrcode.min.js', 'app.webmanifest', '../marca/icone.svg', '../marca/icone-192.png', '../marca/santiago-branco.svg', '../marca/santiago-verde.svg'];
+const V = 'manut-30', BASE = ['./', '../config.js?v=30', '../style.css?v=30', 'estilo.css?v=30', 'nucleo.js?v=30', 'telas.js?v=30', 'painel.js?v=30', 'gestao.js?v=30', 'acoes.js?v=30', 'jsqr.min.js', 'qrcode.min.js', 'app.webmanifest', '../marca/icone.svg', '../marca/icone-192.png', '../marca/santiago-branco.svg', '../marca/santiago-verde.svg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(L => Promise.all(L.filter(k => k.startsWith('manut-') && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 const fonte = u => /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(u);
