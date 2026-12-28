@@ -10,17 +10,18 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `indicadores.js`: cálculos do painel
 - `lavagens.js`: controle de lavagens (telas, painel e relatórios)
 - `equipamentos.js`: controle de manômetros, torquímetros, compressores e cronotacógrafos
+- `diaria.js`: escala diária da coleta, por data e turno, com PDF no modelo da folha impressa
 - `escala.js`: escala de trabalho 5x2 (calendário, colaboradores, ajustes, Excel e PDF)
 - `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
-- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`: banco de dados próprio e acesso por link
+- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`: banco de dados próprio e acesso por link
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql` e `banco-frota-gestao.sql`, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql` e `banco-frota-gestao.sql`, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
 4. Abra uma vez em cada aparelho: `https://SEU-SITE/#chave-CHAVE`.
@@ -36,6 +37,7 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - **Demonstração:** `banco-frota-demo.sql` cria uma frota fictícia com 180 dias de histórico. Só roda em banco vazio; não executar no banco em uso.
 - **Lavagens:** `pneus.lavagens`, `pneus.lavagem_fotos` e `pneus.lavagem_auditoria`. O banco só conclui com as duas fotos, KM, horímetro e responsáveis. O inspetor lança e conclui; só o gestor corrige ou exclui, com histórico. Nada é apagado de fato.
 - **Equipamentos de medição:** `pneus.equipamentos`, `pneus.equip_eventos`, `pneus.equip_anexos` e `pneus.equip_auditoria`. O gestor cadastra e lança calibrações, exames e certificados; o inspetor lança conferências, ocorrências e apertos e não vê custos. Registro errado é anulado com motivo, nunca apagado.
+- **Escala diária:** `pneus.escala_diaria` (uma linha por data e turno) e `pneus.escala_diaria_historico` (cada versão salva). O banco recusa quem está de DSR ou ausente sem justificativa e nome de quem autorizou, e quem já está no outro turno do mesmo dia.
 - **Escala de trabalho:** `pneus.colaboradores`, `pneus.escala_ajustes` e `pneus.escala_auditoria`. A programação importada fica em `colaboradores.base` e nunca é alterada; mudanças entram como ajuste, com autor e justificativa. Fora dos anos importados, a folga é calculada pelo rodízio. O inspetor só consulta e não vê motivos de ausência.
 - **Estoque:** ver a seção abaixo.
 - As versões anteriores de cada registro ficam em `pneus.historico`.

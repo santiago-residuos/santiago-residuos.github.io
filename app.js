@@ -50,7 +50,7 @@ function aviso(m, desf) {
   clearTimeout(snT); snT = setTimeout(() => s.hidden = true, desf ? 9000 : 6000);
 }
 function entrarExemplo() { const e = gerarExemplo(); S.V = e.V; S.T = e.T; S.L = LAV.exemplo(); S.E = EQP.exemplo(); S.P = ESC.exemplo(); S.W = ESO.exemplo(); S.K = EST.exemplo(); S.O = OPE.exemplo(); S.modo = 'exemplo'; }
-let base = { V: new Map(), T: new Map(), L: new Map(), E: S.E, P: S.P, W: S.W, K: S.K, O: S.O }, LAV, EQP, ESC, ESO, EST, OPE;
+let base = { V: new Map(), T: new Map(), L: new Map(), E: S.E, P: S.P, W: S.W, K: S.K, O: S.O }, LAV, EQP, ESC, ESO, DIA, EST, OPE;
 function sairExemplo() { if (S.modo !== 'exemplo') return; S.V = base.V; S.T = base.T; S.L = base.L; S.E = base.E; S.P = base.P; S.W = base.W; S.K = base.K; S.O = base.O; S.modo = 'real'; try { localStorage.setItem('pneus-sem-exemplo', '1'); } catch {} if (/^v-|^pneu/.test(U.rota)) ir('veiculos'); render(); }
 
 // --- seleção de dados pelos filtros ---
@@ -331,9 +331,9 @@ const campos = {
 const vAjustes = () => `<div class="band"><div class="topo"><div><h1>Ajustes</h1></div></div><div class="gr"><form class="card c8" id="f-cfg" novalidate><header><h2>Limites e preços de referência</h2><p>Valem para todos os avisos, cores e previsões</p></header><div class="cp">${Object.entries(campos).map(([k, [n, h]]) => `<label class="f2">${n}<input id="c-${k}" inputmode="decimal" value="${num(S.cfg[k], S.cfg[k] % 1 ? 1 : 0)}"><small>${h}</small></label>`).join('')}</div><p class="err" id="cfg-err"></p><div class="row">${`<button class="btn">Salvar ajustes</button>`}</div></form>
   <div class="c4" style="display:grid;gap:16px;align-content:start"><section class="card"><header><h2>Planilhas</h2><p>Modelos prontos para preencher e cópia dos seus dados</p></header><div class="row">${btn('importar', 'upload_file', 'Importar', '', { tipo: 'veiculos' })}${baixar ? btn('exportar', 'download', 'Exportar tudo', 'ton') : ''}</div></section><section class="card"><header><h2>Frota de exemplo</h2><p>Dados inventados para explorar as telas. Nunca se misturam com os seus.</p></header><div>${S.modo === 'exemplo' ? btn('sairEx', 'logout', 'Sair do exemplo', 'ton') : btn('verEx', 'visibility', 'Ver exemplo', 'ton')}</div></section></div></div></div>`;
 
-const ROTAS = { painel: ['Painel', 'space_dashboard'], operacional: ['Controle Operacional', 'fact_check'], veiculos: ['Veículos', 'local_shipping'], pneus: ['Pneus', 'tire_repair'], previsao: ['Previsão', 'event_upcoming'], lavagens: ['Lavagens', 'local_car_wash'], equipamentos: ['Controle de equipamentos de medição', 'handyman'], escala: ['Escala DSR Manut. / Lavador', 'calendar_month'], estoque: ['Estoque', 'inventory_2'], oper: ['Operacional', 'groups'], ajustes: ['Ajustes', 'tune'] };
+const ROTAS = { painel: ['Painel', 'space_dashboard'], operacional: ['Controle Operacional', 'fact_check'], veiculos: ['Veículos', 'local_shipping'], pneus: ['Pneus', 'tire_repair'], previsao: ['Previsão', 'event_upcoming'], lavagens: ['Lavagens', 'local_car_wash'], equipamentos: ['Controle de equipamentos de medição', 'handyman'], escala: ['Escala DSR Manut. / Lavador', 'calendar_month'], estoque: ['Estoque', 'inventory_2'], oper: ['Operacional', 'groups'], diaria: ['Escala diária operacional', 'today'], ajustes: ['Ajustes', 'tune'] };
 // menu principal: as telas de pneus ficam reunidas em Borracharia, com navegação própria no topo
-const BORR = ['painel', 'veiculos', 'pneus', 'previsao', 'ajustes'], MENU = Object.fromEntries([['painel', ['Borracharia', 'tire_repair']], ...Object.entries(ROTAS).filter(([k]) => !BORR.includes(k))].sort((a, b) => a[1][0].localeCompare(b[1][0], 'pt-BR'))); // em ordem alfabética; Manutenção vem depois, no fim
+const BORR = ['painel', 'veiculos', 'pneus', 'previsao', 'ajustes'], MENU = Object.fromEntries([['painel', ['Borracharia', 'tire_repair']], ...Object.entries(ROTAS).filter(([k]) => !BORR.includes(k) && k !== 'diaria')].sort((a, b) => a[1][0].localeCompare(b[1][0], 'pt-BR'))); // em ordem alfabética; Manutenção vem depois, no fim
 const menuB = (at, aba, so) => `<div class="abas" role="group" aria-label="Borracharia">${Object.entries(ABAS).filter(([k]) => !so || k === 'geral').map(([k, [n, i]]) => `<button type="button" data-a="aba" data-k="${k}" aria-pressed="${aba === k}">${ic(i)}${n}</button>`).join('')}${BORR.slice(1).map(k => `<a href="#${k}"${k === at ? ' aria-current="page"' : ''}>${ROTAS[k][0]}</a>`).join('')}</div>`;
 // no computador, um menu só (no painel ele fica junto dos filtros); no celular, os links ficam no topo
 const subNav = (at, junto) => BORR.includes(at) ? `<nav class="sub cel" aria-label="Borracharia"><div>${BORR.map(k => `<a href="#${k}"${k === at ? ' aria-current="page"' : ''}>${ROTAS[k][0]}</a>`).join('')}</div></nav>${junto ? '' : `<nav class="sub pc" aria-label="Borracharia">${menuB(at, at === 'painel' && 'geral', !S.T.size)}</nav>`}` : '';
@@ -351,8 +351,8 @@ function pintaCampo() {
 }
 const render = () => { cancelAnimationFrame(rq); rq = requestAnimationFrame(pinta); };
 function pinta() {
-  if (S.campo && !['lavagens', 'equipamentos', 'escala', 'estoque', 'operacional', 'oper'].includes(U.rota)) return pintaCampo();
-  const at = U.rota.startsWith('v-') ? 'veiculos' : U.rota;
+  if (S.campo && !['lavagens', 'equipamentos', 'escala', 'estoque', 'operacional', 'oper', 'diaria'].includes(U.rota)) return pintaCampo();
+  const at = U.rota.startsWith('v-') ? 'veiculos' : U.rota === 'diaria' ? 'oper' : U.rota;
   const nx = $('nav').scrollLeft, nr = $('nav').dataset.r;
   $('nav').innerHTML = `<div class="marca"><picture><source srcset="marca/santiago-branco.svg" media="(prefers-color-scheme:dark)"><img src="marca/santiago-verde.svg" alt="Santiago logística e serviços"></picture></div><button type="button" class="fab" data-a="add" aria-label="Adicionar">${ic('add')}</button>` + Object.entries(MENU).map(([k, [n, i]]) => `<a href="#${k}"${k === (BORR.includes(at) ? 'painel' : at) ? ' aria-current="page"' : ''}>${ic(i)}<span>${k === 'operacional' ? '<i class="lg">Controle Operacional</i><i class="ct">Coleta</i>' : k === 'equipamentos' ? '<i class="lg">Controle de equipamentos de medição</i><i class="ct">Medição</i>' : k === 'escala' ? 'Escala<i class="lg"> DSR <b>Manut. / Lavador</b></i>' : n}</span></a>`).join('') + (self.BANCO && !self.BANCO.semFrota ? `<a href="manutencao/">${ic('build')}<span>Manutenção</span></a>` : '');
   $('nav').scrollLeft = nx; if (nr !== at) { $('nav').dataset.r = at; const a = $('nav').querySelector('[aria-current]'); if (a) $('nav').scrollLeft = a.offsetLeft - (innerWidth - a.offsetWidth) / 2; }
@@ -362,11 +362,11 @@ function pinta() {
   const f = document.activeElement, foco = main.contains(f) && f.id && [f.id, f.selectionStart, f.selectionEnd];
   if (U.rota === 'ajustes' && foco && f.closest('#f-cfg')) return; // não apaga o que está sendo digitado
   LIN.clear(); ro.disconnect();
-  const zero = !S.V.size && !S.T.size && !['ajustes', 'equipamentos', 'escala', 'estoque', 'operacional', 'oper'].includes(U.rota);
-  main.innerHTML = subNav(at, at === 'painel' && !zero) + (zero ? inicio() : U.rota.startsWith('v-') ? vVeiculo(U.rota.slice(2)) : { painel: vPainel, veiculos: vVeiculos, pneus: vPneus, previsao: vPrevisao, lavagens: LAV.tela, equipamentos: EQP.tela, escala: ESC.tela, estoque: EST.tela, operacional: OPE.tela, oper: ESO.tela, ajustes: vAjustes }[U.rota]());
+  const zero = !S.V.size && !S.T.size && !['ajustes', 'equipamentos', 'escala', 'estoque', 'operacional', 'oper', 'diaria'].includes(U.rota);
+  main.innerHTML = subNav(at, at === 'painel' && !zero) + (zero ? inicio() : U.rota.startsWith('v-') ? vVeiculo(U.rota.slice(2)) : { painel: vPainel, veiculos: vVeiculos, pneus: vPneus, previsao: vPrevisao, lavagens: LAV.tela, equipamentos: EQP.tela, escala: ESC.tela, estoque: EST.tela, operacional: OPE.tela, oper: ESO.tela, diaria: DIA.tela, ajustes: vAjustes }[U.rota]());
   main.querySelectorAll('.stack td').forEach(td => td.dataset.l = td.closest('table').rows[0].cells[td.cellIndex].textContent);
   const abs = main.querySelector('.abas'), aba = abs?.querySelector('[aria-pressed=true],[aria-current]'); if (aba) abs.scrollLeft = aba.offsetLeft - abs.offsetLeft - (abs.clientWidth - aba.offsetWidth) / 2;
-  main.querySelectorAll('.lin').forEach(s => ro.observe(s)); (U.rota === 'oper' ? ESO : ESC).pronto();
+  main.querySelectorAll('.lin').forEach(s => ro.observe(s)); (U.rota === 'oper' ? ESO : U.rota === 'diaria' ? DIA : ESC).pronto();
   if (foco && $(foco[0])) { $(foco[0]).focus({ preventScroll: true }); try { $(foco[0]).setSelectionRange(foco[1], foco[2]); } catch {} }
   $('tip').hidden = true;
 }
@@ -617,8 +617,9 @@ Object.assign(A, LAV.acoes); Object.assign(FORMS, LAV.formularios);
 EQP = moduloEquipamentos({ $, main, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, ir, cartao, semDados, barras, colunas, tabela, vazio, unicos, veics, reduzFoto, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
 Object.assign(A, EQP.acoes); Object.assign(FORMS, EQP.formularios);
 // a escala DSR da coleta usa o mesmo módulo, com dados próprios; as telas futuras do Operacional entram nesta barra
-const topoOper = () => `<nav class="sub" aria-label="Operacional"><div><a href="#oper" aria-current="page">${ic('calendar_month')}Escala DSR Operacional</a>${[['today', 'Escala diária operacional'], ['how_to_reg', 'Frequência']].map(([i, n]) => `<span aria-disabled="true">${ic(i)}${n}<small>Em breve</small></span>`).join('')}</div></nav>`;
-{ const x = { $, main, dlg, esc, ic, btn, inp, val, abrir, fechar, aviso, render, tabela, vazio, unicos, ocupado, Erro, U, banco: () => db, rel: LAV.rel }; ESC = moduloEscala(x); ESO = moduloEscala(x, { op: 1, st: 'W', db: 'escalaOp', rota: 'oper', u: 'eso', nome: 'Escala DSR Operacional', topo: topoOper }); }
+const topoOper = at => `<nav class="sub" aria-label="Operacional"><div>${[['oper', 'calendar_month', 'Escala DSR Operacional'], ['diaria', 'today', 'Escala diária operacional']].map(([r, i, n]) => `<a href="#${r}"${r === (at || 'oper') ? ' aria-current="page"' : ''}>${ic(i)}${n}</a>`).join('')}${[['how_to_reg', 'Frequência']].map(([i, n]) => `<span aria-disabled="true">${ic(i)}${n}<small>Em breve</small></span>`).join('')}</div></nav>`;
+{ const x = { $, main, dlg, esc, ic, btn, inp, val, abrir, fechar, aviso, render, tabela, vazio, unicos, ocupado, Erro, U, banco: () => db, rel: LAV.rel }; ESC = moduloEscala(x); ESO = moduloEscala(x, { op: 1, st: 'W', db: 'escalaOp', rota: 'oper', u: 'eso', nome: 'Escala DSR Operacional', topo: topoOper }); DIA = moduloDiaria({ ...x, veics, topo: topoOper }); }
+Object.assign(A, DIA.acoes); Object.assign(FORMS, DIA.formularios);
 for (const [onde, de] of [[A, 'acoes'], [FORMS, 'formularios']]) for (const k of Object.keys(ESC[de])) onde[k] = a => (U.rota === 'oper' ? ESO : ESC)[de][k](a);
 EST = moduloEstoque({ $, main, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, ir, cartao, semDados, barras, colunas, vazio, unicos, veics, ocupado, Erro, U, banco: () => db, rel: LAV.rel });
 Object.assign(A, EST.acoes); Object.assign(FORMS, EST.formularios);
