@@ -242,6 +242,17 @@ alter table frota.abastecimentos add column if not exists anulado_em timestamptz
 drop index if exists frota.abastecimentos_unico;
 create unique index abastecimentos_unico on frota.abastecimentos (id_veiculo, data, round(litros_diesel * preco_diesel + litros_arla * preco_arla + valor_aditivo, 2), coalesce(frota.norma(documento), id_leitura)) where anulado_em is null;
 create index if not exists abastecimentos_veiculo on frota.abastecimentos (id_veiculo, data_hora);
+-- vindo da bomba: sem leitura quando o painel foi digitado errado; "lido" guarda o que veio na planilha e o motivo
+alter table frota.abastecimentos alter column id_leitura drop not null, add column if not exists lido jsonb;
+create index if not exists abastecimentos_documento on frota.abastecimentos (documento, data_hora);
+-- o que abastece e não é veículo da frota (equipamento, galão) ou ainda não tem cadastro. Não se liga a mais nada do sistema
+create table if not exists frota.abast_itens (codigo text primary key check (codigo ~ '^[A-Za-z0-9._-]{1,20}$'), nome text not null check (length(trim(nome)) between 2 and 60), criado_em timestamptz not null default clock_timestamp());
+create table if not exists frota.abast_avulsos (
+  id_abastecimento text primary key default frota.novo_id(), codigo text not null, data_hora timestamptz not null, data date not null, litros_diesel numeric(9,3) not null default 0 check (litros_diesel >= 0), litros_arla numeric(9,3) not null default 0 check (litros_arla >= 0),
+  documento text, lido jsonb, justificativa text, id_usuario text, criado_em timestamptz not null default clock_timestamp(), anulado_em timestamptz, anulado_motivo text, check (litros_diesel + litros_arla > 0)
+);
+create index if not exists abast_avulsos_data on frota.abast_avulsos (data);
+create unique index if not exists abast_avulsos_unico on frota.abast_avulsos (codigo, documento, data_hora) where anulado_em is null;
 
 create table if not exists frota.checklists_diarios (
   id_checklist text primary key default frota.novo_id(), id_veiculo text not null references frota.veiculos, id_leitura text references frota.contadores_leitura,

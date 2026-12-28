@@ -421,8 +421,9 @@ create or replace function frota.tg_abastecimento() returns trigger language plp
 declare v frota.veiculos; l frota.contadores_leitura; a record; lt numeric; m numeric; d numeric := frota.par('consumo_desvio_pct') / 100; j boolean := length(trim(coalesce(new.justificativa, ''))) >= 10;
 begin
   select * into v from frota.veiculos x where x.id_veiculo = new.id_veiculo; select * into l from frota.contadores_leitura x where x.id_leitura = new.id_leitura;
-  if l.id_veiculo is distinct from new.id_veiculo or l.anulada_em is not null then perform frota.falha('A leitura não é deste veículo.'); end if;
-  new.data_hora := l.data_hora; new.data := frota.dia(l.data_hora); new.id_usuario := coalesce(new.id_usuario, frota.eu('id')); new.alertas := '{}';
+  if new.id_leitura is null then if new.lido is null then perform frota.falha('Informe o hodômetro ou o horímetro.'); end if; new.tanque_cheio := false; -- só a importação da bomba grava sem leitura
+  elsif l.id_veiculo is distinct from new.id_veiculo or l.anulada_em is not null then perform frota.falha('A leitura não é deste veículo.'); else new.data_hora := l.data_hora; end if;
+  new.data := frota.dia(new.data_hora); new.id_usuario := coalesce(new.id_usuario, frota.eu('id')); new.alertas := '{}';
   if v.tanque_l < new.litros_diesel then if not j then perform frota.falha(format('%s litros passam da capacidade do tanque (%s litros). Confira ou justifique.', trim_scale(new.litros_diesel), trim_scale(v.tanque_l))); end if; new.alertas := new.alertas || 'Volume acima do tanque'::text; end if;
   if v.tanque_arla_l < new.litros_arla then if not j then perform frota.falha('O volume de Arla passa da capacidade do tanque. Confira ou justifique.'); end if; new.alertas := new.alertas || 'Arla acima do tanque'::text; end if;
   if new.tanque_cheio and new.litros_diesel > 0 then

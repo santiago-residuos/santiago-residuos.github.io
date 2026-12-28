@@ -112,7 +112,8 @@ begin
     if fim - ini > 1100 then perform frota.falha('O período vai até 3 anos.'); end if; end if;
   if o_que = 'abastecimentos' then
     return jsonb_build_object('linhas', coalesce((select jsonb_agg((case when c or x.id_usuario = u.id_usuario then to_jsonb(x) else to_jsonb(x) - 'preco_diesel' - 'preco_arla' - 'valor_aditivo' - 'valor_total' end) - 'id_leitura' - 'criado_em' || jsonb_build_object('fornecedor', g.empresa, 'motorista', m.nome, 'km', l.odometro_km, 'h', l.horimetro_h, 'km_l', y.km_l, 'l_h', y.l_h, 'arla_pct', y.arla_pct, 'custo_km', case when c then y.custo_km end) order by x.data_hora desc)
-        from frota.abastecimentos x join frota.contadores_leitura l using (id_leitura) left join frota.vw_consumo y using (id_abastecimento) left join pneus.est_fornecedores g on g.id = x.id_fornecedor left join pneus.est_colaboradores m on m.id = x.id_motorista where x.data between ini and fim and (u.perfil <> 'Motorista' or x.id_usuario = u.id_usuario)), '[]'),
+        from frota.abastecimentos x left join frota.contadores_leitura l using (id_leitura) left join frota.vw_consumo y using (id_abastecimento) left join pneus.est_fornecedores g on g.id = x.id_fornecedor left join pneus.est_colaboradores m on m.id = x.id_motorista where x.data between ini and fim and (u.perfil <> 'Motorista' or x.id_usuario = u.id_usuario)), '[]'),
+      'avulsos', case when u.perfil = 'Motorista' then '[]' else coalesce((select jsonb_agg(to_jsonb(x) - 'criado_em' || jsonb_build_object('nome', coalesce(i.nome, 'Código ' || x.codigo), 'sem_cadastro', i.nome is null, 'tipo', 'Interno', 'alertas', '[]'::jsonb) order by x.data_hora desc) from frota.abast_avulsos x left join frota.abast_itens i using (codigo) where x.data between ini and fim), '[]') end,
       'consumo', case when u.perfil = 'Motorista' then '[]' else coalesce((select jsonb_agg(to_jsonb(z)) from (select y.id_veiculo v, sum(y.km) filter (where y.litros > 0) km, sum(y.litros) filter (where y.km > 0) l, sum(y.horas) filter (where y.litros > 0) h, sum(y.litros) filter (where y.horas > 0) lh, sum(y.arla) arla, sum(y.litros) lt, case when c then sum(y.valor) filter (where y.km > 0) end valor from frota.vw_consumo y where frota.dia(y.data_hora) between ini and fim group by 1) z), '[]') end);
   elsif o_que = 'lotes' then return jsonb_build_object('linhas', coalesce((select jsonb_agg(frota.lote_json(l) order by l.data_envio desc, l.numero desc) from (select * from frota.pneu_recapagens_lotes y order by y.data_envio desc limit 300) l), '[]'));
   elsif o_que = 'consertos' then
@@ -174,7 +175,8 @@ begin
 end $$;
 create or replace function frota.tg_abast_fixo() returns trigger language plpgsql set search_path = '' as $$
 declare livres text[] := array['valor_total', 'id_movimento', 'alertas', 'anulado_em', 'anulado_motivo']; -- valor_total é calculado e chega vazio aqui
-begin if (to_jsonb(new) - livres) <> (to_jsonb(old) - livres) or old.anulado_em is not null then perform frota.falha('Abastecimento gravado não é alterado. Anule e lance outro.'); end if; return new; end $$;
+begin if old.id_leitura is null and old.lido is not null then livres := livres || array['id_leitura', 'tanque_cheio', 'lido']; end if; -- a planilha importada de novo pode completar o hodômetro que faltou
+  if (to_jsonb(new) - livres) <> (to_jsonb(old) - livres) or old.anulado_em is not null then perform frota.falha('Abastecimento gravado não é alterado. Anule e lance outro.'); end if; return new; end $$;
 create or replace trigger fixo before update on frota.abastecimentos for each row execute function frota.tg_abast_fixo();
 
 create or replace function frota.executa_gestao(op text, acao text, d jsonb, em timestamptz) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -190,6 +192,10 @@ begin
     if coalesce((d->>'litros_diesel')::numeric, 0) + coalesce((d->>'litros_arla')::numeric, 0) <= 0 then perform frota.falha('Informe os litros de diesel ou de Arla.'); end if;
     if d->>'tipo' = 'Externo' and ((d->>'litros_diesel')::numeric > 0 and coalesce((d->>'preco_diesel')::numeric, 0) = 0 or (d->>'litros_arla')::numeric > 0 and coalesce((d->>'preco_arla')::numeric, 0) = 0) then perform frota.falha('No posto, informe o preço por litro.'); end if;
     if d->>'documento' is not null and exists (select from frota.abastecimentos y where y.id_veiculo = v and y.data = frota.dia(em) and y.anulado_em is null and frota.norma(y.documento) = frota.norma(d->>'documento') and y.valor_total = round(coalesce((d->>'litros_diesel')::numeric, 0) * coalesce((d->>'preco_diesel')::numeric, 0) + coalesce((d->>'litros_arla')::numeric, 0) * coalesce((d->>'preco_arla')::numeric, 0) + coalesce((d->>'valor_aditivo')::numeric, 0), 2)) then perform frota.falha('Este abastecimento já foi lançado: mesmo veículo, dia, valor e documento.'); end if;
+    if v like 'av-%' then -- item só de abastecimento: guarda os litros e mais nada
+      if not exists (select from frota.abast_itens y where y.codigo = substr(v, 4)) then perform frota.falha('Item não encontrado.'); end if;
+      insert into frota.abast_avulsos (id_abastecimento, codigo, data_hora, data, litros_diesel, litros_arla, documento, justificativa, id_usuario) values (id, substr(v, 4), em, frota.dia(em), coalesce((d->>'litros_diesel')::numeric, 0), coalesce((d->>'litros_arla')::numeric, 0), d->>'documento', just, frota.eu('id'));
+      return jsonb_build_object('id', id, 'alertas', '[]'::jsonb); end if;
     l := frota.ler_painel(v, (d->>'km')::numeric, (d->>'h')::numeric, 'abastecimento', em, just);
     if d->>'tipo' = 'Interno' then -- preço do tanque próprio: o informado ou o custo médio do estoque
       pm := (select p.medio from pneus.est_produtos p join frota.parametros q on q.nome = 'tanque' and q.valor->>'diesel' = p.id); pa := (select p.medio from pneus.est_produtos p join frota.parametros q on q.nome = 'tanque' and q.valor->>'arla' = p.id); end if;
@@ -204,9 +210,14 @@ begin
     r := jsonb_build_object('id', id, 'alertas', to_jsonb(av), 'km_l', (select y.km_l from frota.vw_consumo y where y.id_abastecimento = id));
   when 'abastecimento_anular' then
     perform frota.exige(array['Gestor / Engenheiro de Frota'], 'anular abastecimento'); if length(trim(coalesce(d->>'motivo', ''))) < 10 then perform frota.falha('Explique o motivo com pelo menos 10 letras.'); end if;
+    update frota.abast_avulsos z set anulado_em = clock_timestamp(), anulado_motivo = trim(d->>'motivo') where z.id_abastecimento = id and z.anulado_em is null; if found then return r; end if;
     update frota.abastecimentos z set anulado_em = clock_timestamp(), anulado_motivo = trim(d->>'motivo') where z.id_abastecimento = id returning * into a; if not found then perform frota.falha('Abastecimento não encontrado.'); end if;
     perform set_config('frota.interno', '1', true); update frota.contadores_leitura z set anulada_em = clock_timestamp(), anulada_motivo = 'Abastecimento anulado: ' || trim(d->>'motivo') where z.id_leitura = a.id_leitura and z.anulada_em is null; perform set_config('frota.interno', '', true);
     perform frota.estorna_mov('ab-diesel-' || id, d->>'motivo'); perform frota.estorna_mov('ab-arla-' || id, d->>'motivo');
+  when 'abast_item' then
+    perform frota.exige(plan, 'cadastrar item de abastecimento');
+    if exists (select from frota.veiculos z where z.ativo and frota.norma(z.prefixo) = frota.norma(d->>'codigo')) then perform frota.falha('Este código já é de um veículo da frota.'); end if;
+    insert into frota.abast_itens (codigo, nome) values (trim(d->>'codigo'), trim(d->>'nome')) on conflict (codigo) do update set nome = excluded.nome;
   when 'tanque' then
     perform frota.exige(plan, 'configurar o tanque');
     if (nullif(d->>'diesel', '') is not null or nullif(d->>'arla', '') is not null) and (nullif(d->>'local', '') is null or nullif(d->>'setor', '') is null) then perform frota.falha('Escolha de qual local sai e para qual setor.'); end if;
@@ -246,11 +257,87 @@ begin
   return r;
 end $$;
 
+-- Separa as leituras de painel que fazem sentido das digitadas errado: fica com a sequência mais longa que só cresce e cabe no tempo passado.
+-- hh = horas já conferidas: nenhum caminhão faz média acima de 45 km por hora de motor ligado.
+-- Avanço de até 2 (repetiram o número ou somaram 1 só para liberar a bomba) quase não pesa; as mais novas pesam um pouco mais. ancora = o 1º valor já estava no sistema
+create or replace function frota.cadeia(t timestamptz[], x numeric[], ancora boolean, por_dia numeric, folga numeric, teto_h boolean, hh numeric[] default null) returns boolean[] language plpgsql immutable set search_path = '' as $$
+declare n int := coalesce(array_length(x, 1), 0); p numeric[] := '{}'; de int[] := '{}'; r boolean[] := array_fill(false, array[greatest(n, 1)]); i int; j int; w numeric; b numeric; bj int; dd numeric; dx numeric; m int;
+begin
+  for i in 1..n loop
+    p[i] := 0; de[i] := 0; continue when x[i] is null;
+    w := 1 + 0.5 * i / n; if i = 1 and ancora then w := 2.5; end if; b := w; bj := 0;
+    for j in 1..i - 1 loop
+      continue when x[j] is null or x[j] > x[i]; dx := x[i] - x[j]; dd := extract(epoch from t[i] - t[j]) / 86400;
+      continue when dx > folga + por_dia * dd or teto_h and dx > 1 + 24 * dd or hh[i] - hh[j] > 2 and dx > 45 * (hh[i] - hh[j]);
+      dx := p[j] + (case when dx <= 2 then 0.1 else w end); if dx > b then b := dx; bj := j; end if;
+    end loop;
+    p[i] := b; de[i] := bj; if m is null or b >= p[m] then m := i; end if;
+  end loop;
+  while m > 0 loop r[m] := true; m := de[m]; end loop; return r;
+end $$;
+
+-- planilha da bomba (CTA Plus): todo litro entra; hodômetro e horímetro só quando fazem sentido. A mesma planilha pode ser importada de novo: o que já entrou é pulado
+create or replace function frota.importa_bomba(op text, linhas jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_variable
+declare g record; L jsonb[]; x jsonb; ts timestamptz[]; ks numeric[]; hs numeric[]; ka record; ha record; ok_k boolean[]; ok_h boolean[]; n int; i int; j int; v text; dt timestamptz; ch boolean; km numeric; h numeric; km_ant numeric; dif boolean; lr frota.contadores_leitura; a frota.abastecimentos; lid jsonb; mot text; seq int := 0;
+  er jsonb := '[]'; av jsonb := '[]'; ok int := 0; rep int := 0; com int := 0; sem jsonb; t text; lit numeric := 0;
+begin
+  for x in select y from jsonb_array_elements(linhas) y loop
+    t := case when coalesce(x->>'veiculo', '') !~ '^[A-Za-z0-9._-]{1,20}$' then 'Código do veículo inválido.' when x->>'data_hora' is null then 'Informe a data.' when (x->>'data_hora')::timestamptz > clock_timestamp() + interval '5 minutes' then 'A data está no futuro.' when coalesce((x->>'litros')::numeric, 0) <= 0 then 'Sem litros.' when nullif(x->>'doc', '') is null then 'Sem o encerrante da bomba.' end;
+    if t is not null then er := er || jsonb_build_object('linha', (x->>'linha')::int, 'erro', t); end if; end loop;
+  if er <> '[]' then linhas := coalesce((select jsonb_agg(y) from jsonb_array_elements(linhas) y where not er @> jsonb_build_array(jsonb_build_object('linha', (y->>'linha')::int))), '[]'); end if;
+  for g in select y->>'veiculo' cod, array_agg(y order by (y->>'data_hora')::timestamptz, (y->>'linha')::int) l from jsonb_array_elements(linhas) y group by 1 order by 1 loop
+    L := g.l; n := array_length(L, 1); v := null;
+    if not exists (select from frota.abast_itens z where z.codigo = g.cod) then select z.id_veiculo into v from frota.veiculos z where z.ativo and (frota.norma(z.prefixo) = frota.norma(g.cod) or frota.norma(z.placa) = frota.norma(g.cod)) order by frota.norma(z.prefixo) = frota.norma(g.cod) desc limit 1; end if;
+    if v is null then -- item só de abastecimento, ou código ainda sem cadastro
+      foreach x in array L loop
+        seq := seq + 1; dt := (x->>'data_hora')::timestamptz;
+        if exists (select from frota.abast_avulsos z where z.codigo = g.cod and z.documento = x->>'doc' and z.data_hora = dt) then rep := rep + 1; continue; end if;
+        insert into frota.abast_avulsos (id_abastecimento, codigo, data_hora, data, litros_diesel, litros_arla, documento, lido, id_usuario) values (op || '-' || seq, g.cod, dt, frota.dia(dt), case when x->>'produto' = 'arla' then 0 else (x->>'litros')::numeric end, case when x->>'produto' = 'arla' then (x->>'litros')::numeric else 0 end, x->>'doc', jsonb_strip_nulls(jsonb_build_object('km', x->'km', 'h', x->'h', 'frentista', x->'frentista')), frota.eu('id'));
+        ok := ok + 1; lit := lit + (x->>'litros')::numeric;
+      end loop; continue; end if;
+    select array_agg((y->>'data_hora')::timestamptz order by o), array_agg((y->>'km')::numeric order by o), array_agg((y->>'h')::numeric order by o) into ts, ks, hs from unnest(L) with ordinality z(y, o);
+    select c.data_hora t, c.odometro_km x into ka from frota.contadores_leitura c where c.id_veiculo = v and c.anulada_em is null and c.odometro_km is not null and c.data_hora < ts[1] order by c.data_hora desc, c.criado_em desc limit 1;
+    select c.data_hora t, c.horimetro_h x into ha from frota.contadores_leitura c where c.id_veiculo = v and c.anulada_em is null and c.horimetro_h is not null and c.data_hora < ts[1] order by c.data_hora desc, c.criado_em desc limit 1;
+    ok_h := frota.cadeia(coalesce(ha.t, ts[1]) || ts, ha.x || hs, ha.x is not null, 20, 4, true);
+    ok_k := frota.cadeia(coalesce(ka.t, ts[1]) || ts, ka.x || ks, ka.x is not null, 300, 100, false, (select array_agg(case when ok_h[y.o] and (y.o > 1 or ha.t = ka.t) then y.z end order by y.o) from unnest(ha.x || hs) with ordinality y(z, o)));
+    if ka.x is not null and not ok_k[1] then ok_k := array_fill(false, array[n + 1]); av := av || jsonb_build_object('linha', (L[1]->>'linha')::int, 'v', g.cod, 'aviso', format('O hodômetro que já estava no sistema (%s km) não combina com a planilha. Se ele estiver errado, anule a leitura e importe de novo.', frota.numero(ka.x))); end if;
+    if ha.x is not null and not ok_h[1] then ok_h := array_fill(false, array[n + 1]); av := av || jsonb_build_object('linha', (L[1]->>'linha')::int, 'v', g.cod, 'aviso', format('O horímetro que já estava no sistema (%s h) não combina com a planilha. Se ele estiver errado, anule a leitura e importe de novo.', frota.numero(ha.x))); end if;
+    km_ant := ka.x;
+    for i in 1..n loop
+      x := L[i]; seq := seq + 1; dt := ts[i]; dif := x->>'produto' = 'arla'; km := case when ok_k[i + 1] then ks[i] end; h := case when ok_h[i + 1] then hs[i] end;
+      -- tanque cheio: hodômetro bom, que andou, e volume que não é só um complemento. Abastecimento em partes conta na última
+      j := i + 1; while j <= n and L[j]->>'produto' = 'arla' loop j := j + 1; end loop;
+      ch := km is not null and not dif and (km_ant is null or km - km_ant > 2 or i > 1 and ks[i - 1] >= km - 2 and dt - ts[i - 1] < interval '3 hours') and ((x->>'litros')::numeric >= 15 or i > 1 and dt - ts[i - 1] < interval '3 hours') and not (j <= n and ts[j] - dt < interval '3 hours' and ks[j] - km between 0 and 2);
+      mot := concat_ws(' e ', case when ks[i] is not null and km is null then frota.numero(ks[i]) || ' km' end, case when hs[i] is not null and h is null then frota.numero(hs[i]) || ' h' end); if km is not null then km_ant := km; end if;
+      a := null; select * into a from frota.abastecimentos z where z.documento = x->>'doc' and z.data_hora = dt and z.id_veiculo = v order by z.anulado_em is not null limit 1;
+      if a.id_abastecimento is not null and (a.anulado_em is not null or a.id_leitura is not null or km is null and h is null) then rep := rep + 1; continue; end if;
+      lr := null; t := null;
+      if km is not null or h is not null then begin lr := frota.ler_painel(v, km, h, 'abastecimento', dt); com := com + 1; exception when sqlstate 'FR001' then t := sqlerrm; mot := concat_ws(' e ', frota.numero(ks[i]) || ' km', frota.numero(hs[i]) || ' h'); ch := false; end; end if;
+      lid := jsonb_strip_nulls(jsonb_build_object('km', x->'km', 'h', x->'h', 'frentista', x->'frentista', 'fora', nullif(mot, '')));
+      if mot <> '' then av := av || jsonb_build_object('linha', (x->>'linha')::int, 'v', g.cod, 'aviso', mot || coalesce(' não aceito: ' || t, ' não combina com as outras leituras e ficou de fora')); end if;
+      if a.id_abastecimento is not null then
+        rep := rep + 1; if lr.id_leitura is not null then update frota.abastecimentos z set id_leitura = lr.id_leitura, tanque_cheio = ch, lido = lid where z.id_abastecimento = a.id_abastecimento; end if;
+      else
+        insert into frota.abastecimentos (id_abastecimento, id_veiculo, id_leitura, data_hora, data, tipo, documento, litros_diesel, preco_diesel, litros_arla, preco_arla, tanque_cheio, lido)
+          values (op || '-' || seq, v, lr.id_leitura, dt, frota.dia(dt), 'Interno', x->>'doc', case when dif then 0 else (x->>'litros')::numeric end, coalesce((select p.medio from pneus.est_produtos p join frota.parametros q on q.nome = 'tanque' and q.valor->>'diesel' = p.id), 0),
+            case when dif then (x->>'litros')::numeric else 0 end, coalesce((select p.medio from pneus.est_produtos p join frota.parametros q on q.nome = 'tanque' and q.valor->>'arla' = p.id), 0), ch, lid) returning * into a;
+        perform frota.baixa_tanque(a.id_abastecimento, 'diesel', a.litros_diesel, v, a.data), frota.baixa_tanque(a.id_abastecimento, 'arla', a.litros_arla, v, a.data);
+        update frota.abast_avulsos z set anulado_em = clock_timestamp(), anulado_motivo = 'Passou para o veículo cadastrado' where z.codigo = g.cod and z.documento = x->>'doc' and z.data_hora = dt and z.anulado_em is null;
+        ok := ok + 1; lit := lit + (x->>'litros')::numeric;
+      end if;
+    end loop;
+  end loop;
+  select coalesce(jsonb_agg(jsonb_build_object('codigo', y.codigo, 'n', y.n, 'l', y.l) order by y.codigo), '[]') into sem from (select z.codigo, count(*) n, sum(z.litros_diesel + z.litros_arla) l from frota.abast_avulsos z where z.anulado_em is null and not exists (select from frota.abast_itens i where i.codigo = z.codigo) group by 1) y;
+  return jsonb_build_object('ok_linhas', ok, 'novos', ok, 'repetidos', rep, 'leituras', com, 'litros', lit, 'avisos', av, 'sem_cadastro', sem, 'erros', er);
+end $$;
+
 -- cada linha vale sozinha: a que tem erro fica de fora e volta com o motivo
 create or replace function frota.importa(op text, tipo text, linhas jsonb, em timestamptz) returns jsonb language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_variable
 declare x jsonb; k int; p text; v text; r jsonb; er jsonb := '[]'; ok int := 0; novo int := 0; c text; co text; dt timestamptz; km numeric; ps frota.veiculo_posicoes_layout; pn frota.pneus; nova boolean;
 begin
+  if tipo = 'bomba' then return frota.importa_bomba(op, linhas); end if;
   if tipo not in ('veiculos', 'pneus', 'abastecimentos') then perform frota.falha('Tipo de planilha desconhecido.'); end if;
   for x, k in select y.l, y.o from jsonb_array_elements(linhas) with ordinality y(l, o) order by case when tipo = 'abastecimentos' then y.l->>'data_hora' end, y.o loop
     begin
