@@ -106,8 +106,8 @@ begin
   return r || jsonb_build_object('ciclo', k);
 end $$;
 
-drop function if exists public.ler_escala(text, timestamptz);
-create or replace function public.ler_escala(chave text, desde timestamptz default null, area text default 'manut') returns jsonb
+-- leitura de uma das duas escalas
+create or replace function pneus.esc_ler(chave text, desde timestamptz, area text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_variable
 declare p text := pneus.papel_de(chave);
@@ -117,6 +117,10 @@ begin
     'itens', coalesce((select jsonb_agg(to_jsonb(c) - 'criado_por') from pneus.colaboradores c where c.area = area and (desde is null or c.alterado > desde - interval '15 seconds')), '[]'::jsonb),
     'ajustes', coalesce((select jsonb_agg(pneus.esc_ajuste_json(a, p)) from pneus.escala_ajustes a join pneus.colaboradores c on c.id = a.colaborador and c.area = area where (desde is null and a.anulado_em is null) or a.alterado > desde - interval '15 seconds'), '[]'::jsonb));
 end $$;
+create or replace function public.ler_escala(chave text, desde timestamptz default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$ begin return pneus.esc_ler(chave, desde, 'manut'); end $$;
+create or replace function public.ler_escala_op(chave text, desde timestamptz default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$ begin return pneus.esc_ler(chave, desde, 'op'); end $$;
 
 -- o que mudou para um colaborador, no formato da leitura
 create or replace function pneus.esc_volta(ids text[]) returns jsonb
@@ -293,22 +297,25 @@ begin
   return pneus.esc_volta(array[id]);
 end $$;
 
-drop function if exists public.historico_escala(text, text);
-create or replace function public.historico_escala(chave text, colaborador text default null, area text default 'manut') returns jsonb
+create or replace function pneus.esc_historico(chave text, colaborador text, area text) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_variable
 declare p text := pneus.papel_de(chave);
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
-  return jsonb_build_object('itens', coalesce((select jsonb_agg(to_jsonb(x) order by x.n desc) from (select h.*, c.nome from pneus.escala_auditoria h join pneus.colaboradores c on c.id = h.colaborador where case when colaborador is null then c.area = area else h.colaborador = colaborador end order by h.n desc limit 300) x), '[]'::jsonb));
+  return jsonb_build_object('itens', coalesce((select jsonb_agg(to_jsonb(x) order by x.n desc) from (select h.*, c.nome from pneus.escala_auditoria h join pneus.colaboradores c on c.id = h.colaborador where c.area = area and (colaborador is null or h.colaborador = colaborador) order by h.n desc limit 300) x), '[]'::jsonb));
 end $$;
+create or replace function public.historico_escala(chave text, colaborador text default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$ begin return pneus.esc_historico(chave, colaborador, 'manut'); end $$;
+create or replace function public.historico_escala_op(chave text, colaborador text default null) returns jsonb
+language plpgsql stable security definer set search_path = '' as $$ begin return pneus.esc_historico(chave, colaborador, 'op'); end $$;
 
 revoke all on all functions in schema pneus from public;
-revoke all on function public.ler_escala(text, timestamptz, text), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text, text) from public;
+revoke all on function public.ler_escala(text, timestamptz), public.ler_escala_op(text, timestamptz), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text), public.historico_escala_op(text, text) from public;
 do $$ begin
   if exists (select from pg_roles where rolname = 'anon') then
     revoke all on all functions in schema pneus from anon, authenticated;
-    grant execute on function public.ler_escala(text, timestamptz, text), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text, text) to anon, authenticated;
+    grant execute on function public.ler_escala(text, timestamptz), public.ler_escala_op(text, timestamptz), public.gravar_colaborador(text, text, jsonb, text), public.substituir_colaborador(text, text, text, text, text, date, text, text), public.ajustar_escala(text, text, jsonb, text, text), public.anular_ajuste(text, bigint, text, text), public.excluir_colaborador(text, text, text, text), public.historico_escala(text, text), public.historico_escala_op(text, text) to anon, authenticated;
   end if;
 end $$;
