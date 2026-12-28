@@ -64,6 +64,7 @@ begin
     where y.id_veiculo = v and (y.prefixo, y.placa, y.chassi, y.renavam, y.marca, y.modelo, y.ano_fabricacao, y.ano_modelo, y.tipo, y.eixos, y.unidade, y.ativo, y.motor_numero, y.outros) is distinct from
       (pre, pl, ch, re, nullif(d->>'marca', ''), nullif(d->>'modelo', ''), a1, a2, nullif(d->>'tipo', ''), ex, nullif(d->>'unid', ''), true, coalesce(nullif(f->>'motor', ''), y.motor_numero), y.outros || jsonb_strip_nulls(f - 'chassi' - 'renavam' - 'motor') || jsonb_build_object('estepes', est));
   end if;
+  if d ? 'cc' then update frota.veiculos y set id_centro = (select z.id from pneus.est_centros z where z.id = d->>'cc') where y.id_veiculo = v and y.id_centro is distinct from (select z.id from pneus.est_centros z where z.id = d->>'cc'); end if;
   lg := case when jsonb_typeof(d->'log') = 'array' then d->'log' else '[]' end;
   if lg = '[]' and (d->>'odo')::numeric is distinct from (select k.odometro_km from frota.vw_contador_atual k where k.id_veiculo = v) and d->>'odo' is not null then lg := jsonb_build_array(jsonb_build_object('d', pneus.est_hoje(), 'odo', d->'odo')); end if;
   -- hodômetro corrigido ou desfeito lá: as leituras maiores daquele dia, vindas de lá, deixam de valer aqui
@@ -371,7 +372,7 @@ create or replace function frota.so_borracharia(acao text, d jsonb) returns void
 begin
   if frota.liga('demonstracao') then return; end if;
   if acao in ('pneu', 'pneu_etiqueta', 'pneu_inativar', 'pneu_excluir', 'pneu_estoque', 'movimentar', 'sulco', 'calibracao', 'conserto', 'sucata', 'sucata_decidir', 'par_pneu', 'par_pneu_excluir', 'psi_posicao', 'lote_enviar', 'lote_retorno') or acao = 'importar' and d->>'tipo' = 'pneus' then perform frota.falha('Pneus são lançados na Borracharia.'); end if;
-  if acao = 'veiculo_excluir' or acao = 'importar' and d->>'tipo' = 'veiculos' or acao = 'veiculo_situacao' and d->>'para' = 'inativar' or acao = 'veiculo' and (not exists (select from frota.veiculos v where v.id_veiculo = d->>'id') or d ?| array['prefixo', 'placa', 'chassi', 'renavam', 'marca', 'modelo', 'ano_fabricacao', 'ano_modelo', 'tipo', 'unidade', 'estepes', 'outros'])
+  if acao = 'veiculo_excluir' or acao = 'importar' and d->>'tipo' = 'veiculos' or acao = 'veiculo_situacao' and d->>'para' = 'inativar' or acao = 'veiculo' and (not exists (select from frota.veiculos v where v.id_veiculo = d->>'id') or d ?| array['prefixo', 'placa', 'chassi', 'renavam', 'marca', 'modelo', 'ano_fabricacao', 'ano_modelo', 'tipo', 'unidade', 'id_centro', 'estepes', 'outros'])
     or acao = 'veiculo' and d ? 'eixos' and not exists (select from frota.veiculos v where v.id_veiculo = d->>'id' and (v.eixos = d->>'eixos' or v.eixos in ('6x2', '6x4') and d->>'eixos' in ('6x2', '6x4') or v.eixos in ('8x2', '8x4') and d->>'eixos' in ('8x2', '8x4'))) then perform frota.falha('O cadastro de veículos é feito na Borracharia.'); end if;
 end $$;
 

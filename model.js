@@ -29,6 +29,8 @@ const vidaNome = n => n > 0 ? `${n}ª recapagem` : 'Novo';
 const CFG0 = { legal: 1.6, retirada: 3, atencao: 5, tolPsi: 10, tolPsiCrit: 20, difDuplo: 3, diasInsp: 30, maxRecap: 2, precoNovo: 2300, precoRecap: 680, sulcoRecap: 14 };
 
 const S = { modo: 'carregando', V: new Map(), T: new Map(), L: new Map(), E: { q: new Map(), ev: new Map() }, P: { c: new Map(), a: new Map(), v: 0 }, K: { p: new Map(), f: new Map(), c: new Map(), l: new Map(), o: new Map(), b: new Map(), z: new Map(), m: new Map(), v: 0 }, cfg: { ...CFG0 } };
+// centro de custo do veículo: a lista é a do estoque; o que for gasto com o veículo vai para ele
+const centrosV = s => [...(S.K?.z?.values() || [])].filter(z => z.ativo || z.id === s).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), nomeCc = id => S.K?.z?.get(id)?.nome || '', opCc = (s, v = 'Sem centro de custo') => [['', v], ...centrosV(s).map(z => [z.id, z.nome])];
 
 function posicoes(v) {
   const L = LAYOUTS[v.layout] || LAYOUTS.truck, out = [];

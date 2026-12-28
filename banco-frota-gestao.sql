@@ -41,12 +41,12 @@ create or replace trigger valor_compra after update of valor_compra on frota.pne
 create or replace view frota.vw_custos with (security_invoker = true) as
   select 'peca-' || i.id_item as id, 'Peças' as grupo, m.data, i.custo_total::numeric(14,2) as valor, o.id_veiculo, o.id_centro, o.id_os, null::text as id_fornecedor, null::text as nf, p.nome as descricao
     from frota.os_itens_pecas i join frota.os o using (id_os) join pneus.est_movimentos m on m.id = i.id_movimento join pneus.est_produtos p on p.id = i.id_produto where i.status = 'Baixada'
-  union all select 'mo-' || i.id_apontamento, 'Mão de obra', frota.dia(i.inicio), i.custo, o.id_veiculo, o.id_centro, o.id_os, null, null, u.nome from frota.os_mao_obra i join frota.os o using (id_os) join frota.usuarios_perfis u on u.id_usuario = i.id_tecnico where i.fim is not null
-  union all select 'ter-' || i.id_servico, case when o.tipo = 'Pneus / Borracharia / Alinhamento' then 'Pneus e recapagens' else 'Terceiros' end, i.data, i.valor, o.id_veiculo, o.id_centro, o.id_os, i.id_fornecedor, i.nf, i.descricao from frota.os_servicos_terceiros i join frota.os o using (id_os)
-  union all select 'con-' || i.id_conserto, 'Pneus e recapagens', i.data, i.custo, o.id_veiculo, o.id_centro, o.id_os, i.id_fornecedor, i.nf, i.tipo || ' no pneu ' || p.numero_fogo from frota.pneu_consertos i join frota.os o using (id_os) join frota.pneus p using (id_pneu)
+  union all select 'mo-' || i.id_apontamento, 'Mão de obra', frota.dia(i.inicio), i.custo, o.id_veiculo, coalesce(o.id_centro, (select v.id_centro from frota.veiculos v where v.id_veiculo = o.id_veiculo)), o.id_os, null, null, u.nome from frota.os_mao_obra i join frota.os o using (id_os) join frota.usuarios_perfis u on u.id_usuario = i.id_tecnico where i.fim is not null
+  union all select 'ter-' || i.id_servico, case when o.tipo = 'Pneus / Borracharia / Alinhamento' then 'Pneus e recapagens' else 'Terceiros' end, i.data, i.valor, o.id_veiculo, coalesce(o.id_centro, (select v.id_centro from frota.veiculos v where v.id_veiculo = o.id_veiculo)), o.id_os, i.id_fornecedor, i.nf, i.descricao from frota.os_servicos_terceiros i join frota.os o using (id_os)
+  union all select 'con-' || i.id_conserto, 'Pneus e recapagens', i.data, i.custo, o.id_veiculo, coalesce(o.id_centro, (select v.id_centro from frota.veiculos v where v.id_veiculo = o.id_veiculo)), o.id_os, i.id_fornecedor, i.nf, i.tipo || ' no pneu ' || p.numero_fogo from frota.pneu_consertos i join frota.os o using (id_os) join frota.pneus p using (id_pneu)
   union all select 'vida-' || z.id_pneu || '-' || z.vida, 'Pneus e recapagens', frota.dia(m.data_entrada), z.custo, m.id_veiculo, v.id_centro, m.id_os, z.id_fornecedor, z.nf, case when z.vida = 1 then 'Pneu ' else z.vida || 'ª vida do pneu ' end || p.numero_fogo
     from frota.pneu_vidas z join frota.pneus p using (id_pneu) join lateral (select x.* from frota.pneu_movimentacoes x where x.id_pneu = z.id_pneu and x.vida = z.vida order by x.data_entrada limit 1) m on m.tipo <> 'Implantação' join frota.veiculos v on v.id_veiculo = m.id_veiculo where z.custo > 0
-  union all select 'abast-' || a.id_abastecimento, 'Combustível', a.data, a.valor_total, a.id_veiculo, v.id_centro, a.id_os, a.id_fornecedor, a.documento, 'Abastecimento ' || lower(a.tipo) from frota.abastecimentos a join frota.veiculos v using (id_veiculo) where a.anulado_em is null;
+  union all select 'abast-' || a.id_abastecimento, 'Combustível', a.data, a.valor_total, a.id_veiculo, coalesce(a.id_centro, v.id_centro), a.id_os, a.id_fornecedor, a.documento, 'Abastecimento ' || lower(a.tipo) from frota.abastecimentos a join frota.veiculos v using (id_veiculo) where a.anulado_em is null;
 
 -- Notas fiscais lançadas no módulo, para conferir com o Financeiro. Uma linha por fornecedor e nota
 create or replace view frota.vw_notas with (security_invoker = true) as
@@ -174,10 +174,18 @@ begin
   perform pneus.est_lanca(r); perform pneus.est_avisa();
 end $$;
 create or replace function frota.tg_abast_fixo() returns trigger language plpgsql set search_path = '' as $$
-declare livres text[] := array['valor_total', 'id_movimento', 'alertas', 'anulado_em', 'anulado_motivo']; -- valor_total é calculado e chega vazio aqui
+declare livres text[] := array['valor_total', 'id_movimento', 'alertas', 'anulado_em', 'anulado_motivo', 'id_centro']; -- valor_total é calculado e chega vazio aqui
 begin if old.id_leitura is null and old.lido is not null then livres := livres || array['id_leitura', 'tanque_cheio', 'lido']; end if; -- a planilha importada de novo pode completar o hodômetro que faltou
   if (to_jsonb(new) - livres) <> (to_jsonb(old) - livres) or old.anulado_em is not null then perform frota.falha('Abastecimento gravado não é alterado. Anule e lance outro.'); end if; return new; end $$;
 create or replace trigger fixo before update on frota.abastecimentos for each row execute function frota.tg_abast_fixo();
+-- veículo mudou de centro de custo: o combustível já lançado fica no centro antigo, e a OS aberta que estava sem centro recebe o novo
+create or replace function frota.tg_centro() returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if old.id_centro is not null then update frota.abastecimentos a set id_centro = old.id_centro where a.id_veiculo = new.id_veiculo and a.id_centro is null and a.anulado_em is null; end if;
+  if new.id_centro is not null then update frota.os o set id_centro = new.id_centro where o.id_veiculo = new.id_veiculo and o.id_centro is null and o.status not in ('Encerrada', 'Cancelada'); end if;
+  return null;
+end $$;
+create or replace trigger centro after update of id_centro on frota.veiculos for each row when (old.id_centro is distinct from new.id_centro) execute function frota.tg_centro();
 
 create or replace function frota.executa_gestao(op text, acao text, d jsonb, em timestamptz) returns jsonb language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_variable
