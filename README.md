@@ -11,18 +11,19 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `lavagens.js`: controle de lavagens (telas, painel e relatórios)
 - `equipamentos.js`: controle de manômetros, torquímetros, compressores e cronotacógrafos
 - `diaria.js`: escala diária da coleta, por data e turno, com PDF no modelo da folha impressa
+- `dia.js`: painel do dia e frequência do mês, tirada da escala diária e das fichas
 - `escala.js`: escala de trabalho 5x2 (calendário, colaboradores, ajustes, Excel e PDF)
 - `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
-- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`: banco de dados próprio
+- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-dia.sql`: banco de dados próprio
 - `acesso.js`, `banco-acessos.sql`: entrada por e-mail e senha, autorizações por pessoa e tela Acessos
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql` e, por último, `banco-acessos.sql`, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-acessos.sql`, `banco-dia.sql` e, por último, `banco-acessos.sql` outra vez, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
 4. Crie o acesso principal com uma linha em `pneus.usuarios` (`admin = true`, senha só como hash bcrypt) e a linha `'u-' || id` com perfil Administrador em `frota.usuarios_perfis`. Não guarde esse comando no repositório.
@@ -38,6 +39,8 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - **Demonstração:** `banco-frota-demo.sql` cria uma frota fictícia com 180 dias de histórico. Só roda em banco vazio; não executar no banco em uso.
 - **Lavagens:** `pneus.lavagens`, `pneus.lavagem_fotos` e `pneus.lavagem_auditoria`. O banco só conclui com as duas fotos, KM, horímetro e responsáveis. O inspetor lança e conclui; só o gestor corrige ou exclui, com histórico. Nada é apagado de fato.
 - **Equipamentos de medição:** `pneus.equipamentos`, `pneus.equip_eventos`, `pneus.equip_anexos` e `pneus.equip_auditoria`. O gestor cadastra e lança calibrações, exames e certificados; o inspetor lança conferências, ocorrências e apertos e não vê custos. Registro errado é anulado com motivo, nunca apagado.
+- **Frequência:** `pneus.freq_dias` calcula a situação de cada pessoa em cada dia (correção, escala diária, ficha de coleta e escala DSR, nesta ordem). `pneus.frequencia_ajustes` guarda as correções com motivo e autor, sem mudar as escalas.
+- **Custo por tonelada:** `custo_tonelada` divide os custos lançados pelo peso das fichas. Abastecimento sem preço usa a última compra do Estoque.
 - **Escala diária:** `pneus.escala_diaria` (uma linha por data e turno) e `pneus.escala_diaria_historico` (cada versão salva). O banco recusa quem está de DSR ou ausente sem justificativa e nome de quem autorizou, e quem já está no outro turno do mesmo dia.
 - **Escala de trabalho:** `pneus.colaboradores`, `pneus.escala_ajustes` e `pneus.escala_auditoria`. A programação importada fica em `colaboradores.base` e nunca é alterada; mudanças entram como ajuste, com autor e justificativa. Fora dos anos importados, a folga é calculada pelo rodízio. O inspetor só consulta e não vê motivos de ausência.
 - **Estoque:** ver a seção abaixo.
