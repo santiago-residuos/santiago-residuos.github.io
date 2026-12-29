@@ -348,7 +348,7 @@ create view frota.vw_preventivas with (security_invoker = true) as
 
 -- de onde a contagem parte: pela tabela, a última marca já passada (supõe feitas as revisões anteriores); senão, o contador de hoje
 create or replace function frota.base_plano(p frota.planos_preventiva, lido numeric, cada numeric, primeiro numeric) returns numeric language sql immutable set search_path = '' as $$
-  select case when cada is null or lido is null then lido when not p.segue_tabela then lido when lido < coalesce(primeiro, cada) then 0 else coalesce(primeiro, cada) + floor((lido - coalesce(primeiro, cada)) / cada) * cada end $$;
+  select case when cada is null or lido is null then null when not p.segue_tabela then lido when lido < coalesce(primeiro, cada) then 0 else coalesce(primeiro, cada) + floor((lido - coalesce(primeiro, cada)) / cada) * cada end $$;
 create or replace function frota.ligar_planos(plano text, v text) returns int language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
@@ -392,7 +392,7 @@ begin
   -- primeira leitura do veículo: dá o ponto de partida aos planos que ainda não tinham
   update frota.plano_veiculo x set ultimo_km = coalesce(x.ultimo_km, frota.base_plano(p, new.km_total, p.intervalo_km, p.primeiro_km)), ultima_h = coalesce(x.ultima_h, frota.base_plano(p, new.h_total, p.intervalo_h, p.primeiro_h)),
       ativo = x.ativo and not (p.unica and (x.ultimo_km is null and coalesce(new.km_total >= coalesce(p.primeiro_km, p.intervalo_km), false) or x.ultima_h is null and coalesce(new.h_total >= p.intervalo_h, false)))
-    from frota.planos_preventiva p where p.id_plano = x.id_plano and x.id_veiculo = new.id_veiculo and (x.ultimo_km is null and new.km_total is not null or x.ultima_h is null and new.h_total is not null);
+    from frota.planos_preventiva p where p.id_plano = x.id_plano and x.id_veiculo = new.id_veiculo and (x.ultimo_km is null and new.km_total is not null and p.intervalo_km is not null or x.ultima_h is null and new.h_total is not null and p.intervalo_h is not null);
   if frota.eu('migrando') is distinct from '1' then perform frota.verificar_vencimentos(new.id_veiculo); end if; return null; end $$;
 create or replace trigger depois after insert on frota.contadores_leitura for each row execute function frota.tg_leitura_depois();
 
