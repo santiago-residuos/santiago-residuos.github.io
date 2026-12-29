@@ -101,7 +101,8 @@ begin
         'km', case when f.km_fim - f.km_ini between 0 and 500 then f.km_fim - f.km_ini end, 'viagens', jsonb_array_length(f.viagens), 'kg', (select coalesce(sum((v->>'p')::numeric), 0) from jsonb_array_elements(f.viagens) v)) order by f.saida nulls last) from pneus.fichas f where f.data = data and f.situacao <> 'excluida'), '[]'::jsonb) end,
     'media', case when op then (select round(avg(z.kg)) from (select f.data, sum((select coalesce(sum((v->>'p')::numeric), 0) from jsonb_array_elements(f.viagens) v)) kg from pneus.fichas f where f.situacao <> 'excluida' and f.data in (data - 7, data - 14, data - 21, data - 28) group by 1) z where z.kg > 0) end,
     'parados', coalesce((select jsonb_agg(jsonb_build_object('frota', v.prefixo, 'status', v.status, 'motivo', v.parado_motivo) order by v.prefixo) from frota.veiculos v where v.ativo and v.status not in ('Operando', 'Desmobilizado')), '[]'::jsonb),
-    'pessoas', case when di then (select jsonb_build_object('ativos', count(*) filter (where p.ativo and p.grupo), 'dsr', count(*) filter (where p.ativo and p.fora = 'DSR'), 'aus', count(*) filter (where p.ativo and p.fora = 'ausência')) from pneus.dia_pessoas(data) p) end);
+    'pessoas', case when di then (select jsonb_build_object('ativos', count(*) filter (where p.ativo and p.grupo), 'dsr', count(*) filter (where p.ativo and p.fora = 'DSR'), 'aus', count(*) filter (where p.ativo and p.fora = 'ausência')) from pneus.dia_pessoas(data) p) end,
+    'venc', case when pneus.pode(u, 'vencimentos', 'ver') then pneus.venc_dia(data) end);
 end $$;
 
 -- Custo por tonelada: peso das fichas e custos já lançados (abastecimento, OS, pneus e materiais do estoque), por caminhão.

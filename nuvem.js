@@ -95,7 +95,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   // escala diária da coleta: lida por data, só quando a tela está aberta
   const diaria = { ler: data => rpc('ler_diaria', { data }), gravar: async (data, turno, versao, dados, usuario) => (await rpc('gravar_diaria', { data, turno, versao, dados, usuario })).item, historico: async (data, turno) => (await rpc('historico_diaria', { data, turno })).itens };
   // painel do dia, frequência e custo por tonelada
-  const dia = { ler: data => rpc('ler_dia', { data }), freq: (de, ate) => rpc('ler_frequencia', { de, ate }), corrigir: (data, mat, cod, obs, usuario) => rpc('corrigir_frequencia', { data, mat, cod, obs, usuario }), freqHist: async (data, mat) => (await rpc('historico_frequencia', { data, mat })).itens, custo: (de, ate) => rpc('custo_tonelada', { de, ate }) };
+  const dia = { ler: data => rpc('ler_dia', { data }), freq: (de, ate) => rpc('ler_frequencia', { de, ate }), corrigir: (data, mat, cod, obs, usuario) => rpc('corrigir_frequencia', { data, mat, cod, obs, usuario }), freqHist: async (data, mat) => (await rpc('historico_frequencia', { data, mat })).itens, custo: (de, ate) => rpc('custo_tonelada', { de, ate }), venc: () => rpc('ler_vencimentos', {}), gravarVenc: (itens, usuario) => rpc('gravar_vencimentos', { itens, usuario }) };
   async function por(c, id, d) { pend++; try { await rpc('gravar', { colecao: c, id, dados: d }); d ? D[c].set(id, d) : D[c].delete(id); avisa(c); } finally { pend--; } }
   const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
   const db = {

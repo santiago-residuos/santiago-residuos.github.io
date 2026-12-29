@@ -11,19 +11,20 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `lavagens.js`: controle de lavagens (telas, painel e relatórios)
 - `equipamentos.js`: controle de manômetros, torquímetros, compressores e cronotacógrafos
 - `diaria.js`: escala diária da coleta, por data e turno, com PDF no modelo da folha impressa
+- `vencimentos.js`: CNH, cronotacógrafo, CA de EPI, calibração, documentos e revisão preventiva em uma lista, com avisos
 - `dia.js`: painel do dia e frequência do mês, tirada da escala diária e das fichas
 - `escala.js`: escala de trabalho 5x2 (calendário, colaboradores, ajustes, Excel e PDF)
 - `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
-- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-dia.sql`: banco de dados próprio
+- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-dia.sql`, `banco-vencimentos.sql`: banco de dados próprio
 - `acesso.js`, `banco-acessos.sql`: entrada por e-mail e senha, autorizações por pessoa e tela Acessos
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-acessos.sql`, `banco-dia.sql` e, por último, `banco-acessos.sql` outra vez, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-acessos.sql`, `banco-dia.sql`, `banco-vencimentos.sql` e, por último, `banco-acessos.sql` outra vez, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
 4. Crie o acesso principal com uma linha em `pneus.usuarios` (`admin = true`, senha só como hash bcrypt) e a linha `'u-' || id` com perfil Administrador em `frota.usuarios_perfis`. Não guarde esse comando no repositório.

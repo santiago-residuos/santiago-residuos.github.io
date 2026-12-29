@@ -16,6 +16,7 @@ const ACESSO = (() => {
     diaria: ['Escala diária operacional', 'today', { criar: 'Montar a escala do dia', editar: 'Alterar escala já salva', excluir: '', gestao: 'Histórico' }],
     frequencia: ['Frequência', 'how_to_reg', { criar: '', editar: 'Corrigir com motivo', excluir: '', gestao: 'Baixar em Excel' }],
     operacional: ['Controle Operacional', 'fact_check', { criar: 'Lançar fichas', editar: 'Corrigir ficha fechada', gestao: 'Custo por tonelada, exportar e histórico. Com Criar, importa planilha' }],
+    vencimentos: ['Vencimentos', 'event_upcoming', { ver: 'CNH, cronotacógrafo, CA, calibração e revisão', criar: '', editar: 'Lançar validade da CNH e do CA', excluir: '', gestao: 'Baixar em Excel' }],
     estoque: ['Estoque', 'inventory_2', { ver: 'Catálogo e saldos', criar: 'Entradas, saídas, EPI e cadastros novos', editar: 'Alterar cadastros e contagem', excluir: 'Estornar', gestao: 'Custos e auditoria. Com Editar, importa planilha' }],
   }, ACOES = { ver: 'Visualizar', criar: 'Criar', editar: 'Editar', excluir: 'Excluir', gestao: 'Gestão' };
   const FUNCOES = { 'Gestor / Engenheiro de Frota': 'Gestor da frota: tudo, menos cadastrar pessoas', PCM: 'PCM: planeja, abre OS e vê custos', 'Mecânico / Técnico': 'Mecânico: executa OS e lança horas', Almoxarife: 'Almoxarife: entrega peças', Motorista: 'Motorista: checklist, anomalia e abastecimento' };
@@ -24,7 +25,7 @@ const ACESSO = (() => {
   // a versão completa de cada módulo, com as mesmas regras do banco (pneus.cheio)
   const cheio = m => pode(m, 'editar', 'excluir', 'gestao') || (['estoque', 'escala', 'escala_op'].includes(m) && pode(m, 'criar')) || (m === 'borracharia' && pode(m, 'ver') && !pode(m, 'criar'));
   const campo = () => pode('borracharia', 'criar') && !cheio('borracharia'); // quem só lança medições vê a tela simples de inspeção
-  const ROTA = { painel: 'borracharia', veiculos: 'borracharia', pneus: 'borracharia', previsao: 'borracharia', ajustes: 'borracharia', oper: 'escala_op', freq: 'frequencia' };
+  const ROTA = { painel: 'borracharia', veiculos: 'borracharia', pneus: 'borracharia', previsao: 'borracharia', ajustes: 'borracharia', oper: 'escala_op', freq: 'frequencia', venc: 'vencimentos' };
   const rota = r => r === 'acessos' ? !!eu?.admin : r === 'manutencao' ? !!(livre() || eu?.perms?.manutencao) : r === 'dia' ? pode('diaria', 'ver') || pode('operacional', 'ver') : pode(/^v-/.test(r) ? 'borracharia' : ROTA[r] || r, 'ver');
   // o que cada botão exige: módulo e as ações que bastam
   const R = {}, regra = (m, a, nomes) => nomes.split(' ').forEach(n => R[n] = [m, a.split(' ')]);
@@ -34,7 +35,7 @@ const ACESSO = (() => {
   regra('equipamentos', 'criar editar', 'eqConf eqOco eqUso'); regra('equipamentos', 'editar', 'eqNovo eqFrota eqEdit eqReg eqMan eqSitu'); regra('equipamentos', 'excluir', 'eqAnula');
   regra('escala', 'criar', 'esNovo'); regra('escala', 'editar', 'esEdit esSub esSit esDesf'); regra('escala', 'excluir', 'esExc'); regra('escala', 'gestao', 'esHist');
   regra('diaria', 'criar editar', 'diNovaF diPoe diDelF diCopia diSalva diDesc'); regra('diaria', 'gestao', 'diHist');
-  regra('frequencia', 'gestao', 'fqXls');
+  regra('frequencia', 'gestao', 'fqXls'); regra('vencimentos', 'editar', 'vcEdita'); regra('vencimentos', 'gestao', 'vcXls');
   regra('estoque', 'criar', 'ekEnt ekSai ekTroca'); regra('estoque', 'criar editar', 'ekFim'); regra('estoque', 'editar', 'ekAju ekLote ekEpiL ekEpi1 ekIna1'); regra('estoque', 'excluir', 'ekEstn ekEstE'); regra('estoque', 'gestao', 'ekHist');
   regra('operacional', 'criar', 'opNova opDaEsc'); regra('operacional', 'editar', 'opEdita'); regra('operacional', 'excluir', 'opExc'); 
   function deixa(a, d = {}) {

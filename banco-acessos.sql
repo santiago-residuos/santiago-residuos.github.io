@@ -95,6 +95,8 @@ begin
   elsif f = 'custo_tonelada' then m := 'operacional'; q := '{gestao}';
   elsif f = 'ler_dia' then m := case when pneus.pode(u, 'diaria', 'ver') then 'diaria' else 'operacional' end; q := '{ver}'; -- a função só devolve a parte que a pessoa pode ver
   elsif f in ('ler_frequencia', 'historico_frequencia') then m := 'frequencia'; q := '{ver}';
+  elsif f = 'ler_vencimentos' then m := 'vencimentos'; q := '{ver}';
+  elsif f = 'gravar_vencimentos' then m := 'vencimentos'; q := '{editar}';
   elsif f = 'corrigir_frequencia' then m := 'frequencia'; q := '{editar}';
   elsif f in ('importar_fichas', 'auditoria_ficha') then m := 'operacional'; q := '{gestao}';
   else return jsonb_build_object('erro', 'permissao'); end if; -- função nova sem regra aqui fica fechada
@@ -206,7 +208,7 @@ begin
       if v = 'null' or v = '""' then continue; end if;
       if v #>> '{}' not in ('Gestor / Engenheiro de Frota', 'PCM', 'Mecânico / Técnico', 'Borracheiro / Técnico de Pneus', 'Almoxarife', 'Motorista') then return jsonb_build_object('erro', 'dados'); end if; pe := pe || jsonb_build_object(m, v);
     else
-      if m not in ('borracharia', 'lavagens', 'equipamentos', 'escala', 'escala_op', 'diaria', 'frequencia', 'estoque', 'operacional') or jsonb_typeof(v) <> 'array' or exists (select from jsonb_array_elements(v) y where y #>> '{}' not in ('ver', 'criar', 'editar', 'excluir', 'gestao')) then return jsonb_build_object('erro', 'dados'); end if;
+      if m not in ('borracharia', 'lavagens', 'equipamentos', 'escala', 'escala_op', 'diaria', 'frequencia', 'vencimentos', 'estoque', 'operacional') or jsonb_typeof(v) <> 'array' or exists (select from jsonb_array_elements(v) y where y #>> '{}' not in ('ver', 'criar', 'editar', 'excluir', 'gestao')) then return jsonb_build_object('erro', 'dados'); end if;
       l := (select jsonb_agg(z) from unnest(array['ver', 'criar', 'editar', 'excluir', 'gestao']) z where z = 'ver' or v ? z); if v <> '[]' then pe := pe || jsonb_build_object(m, l); end if; -- toda autorização inclui visualizar
     end if;
   end loop;
