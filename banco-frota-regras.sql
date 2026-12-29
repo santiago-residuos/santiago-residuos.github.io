@@ -187,6 +187,8 @@ begin
       return o.id_os;
     end if;
   end if;
+  -- com a abertura automática desligada em Ajustes, só abre OS o que uma pessoa pediu ou lançou
+  if origem not in ('manual', 'movimento_pneu', 'recapagem') and (select x.valor = 'false' from frota.parametros x where x.nome = 'os_automatica') then return null; end if;
   if plano is not null then select * into p from frota.planos_preventiva x where x.id_plano = plano; end if;
   insert into frota.os (numero, id_veiculo, tipo, origem, chave_origem, descricao, para_veiculo, sugestao, prioridade, id_plano, hh_estimado, aberta_em, status_em, id_solicitante)
   values ('', v, tipo, origem, chave, descricao, para, sugestao, prioridade, plano, p.hh_estimado, coalesce(em, clock_timestamp()), coalesce(em, clock_timestamp()), (select x.id_usuario from frota.usuarios_perfis x where x.id_usuario = frota.eu('id'))) returning id_os into novo;
@@ -369,6 +371,7 @@ create or replace trigger planos_modelo after insert or update on frota.veiculos
 create or replace function frota.verificar_vencimentos(v text default null) returns int language plpgsql security definer set search_path = '' as $$
 declare r record; n int := 0; sug boolean; ch text;
 begin
+  if (select x.valor = 'false' from frota.parametros x where x.nome = 'os_automatica') then return 0; end if;
   for r in select x.id_veiculo, 'Preventiva' tipo, 'preventiva' origem, 'plano:' || x.id_plano ch, x.id_plano plano, x.situacao <> 'Vencida' sug, x.nome || case when x.situacao = 'Vencida' then ': vencida' else ': perto do vencimento' end txt
       from frota.vw_preventivas x where x.situacao in ('Vencida', 'Próxima') and (v is null or x.id_veiculo = v)
     union all select d.id_veiculo, 'Revisão Legal', 'documento', 'doc:' || d.id_documento, null, d.vencimento >= pneus.est_hoje(), d.tipo || case when d.vencimento < pneus.est_hoje() then ' vencido em ' else ' vence em ' end || to_char(d.vencimento, 'DD/MM/YYYY')
@@ -405,7 +408,10 @@ begin
   -- quem diz se o item é crítico é o cadastro, não o aparelho
   new.itens := (select jsonb_agg(i || jsonb_build_object('critico', coalesce((select (c->>'critico')::boolean from jsonb_array_elements(cat) c where c->>'item' = i->>'item'), false)) order by o) from jsonb_array_elements(new.itens) with ordinality t(i, o));
   ruins := (select string_agg(i->>'item', ', ') from jsonb_array_elements(new.itens) i where (i->>'critico')::boolean and i->>'resultado' = 'Não Conforme'); new.critico_reprovado := ruins is not null; new.id_usuario := coalesce(new.id_usuario, frota.eu('id'));
-  if ruins is not null then new.id_os := frota.abrir_os(new.id_veiculo, 'Corretiva Emergencial (Socorro)', 'checklist', 'checklist', 'Checklist de ' || lower(new.momento) || ' reprovado: ' || ruins, true, false, 'Imediata', null, new.data_hora); end if;
+  if ruins is not null then new.id_os := frota.abrir_os(new.id_veiculo, 'Corretiva Emergencial (Socorro)', 'checklist', 'checklist', 'Checklist de ' || lower(new.momento) || ' reprovado: ' || ruins, true, false, 'Imediata', null, new.data_hora);
+    if new.id_os is null then -- sem OS automática, o veículo continua parado até o gestor ou o PCM liberar
+      update frota.veiculos x set parado_motivo = coalesce(x.parado_motivo, 'Checklist de ' || lower(new.momento) || ' reprovado: ' || ruins) where x.id_veiculo = new.id_veiculo; perform frota.situacao_veiculo(new.id_veiculo); end if;
+  end if;
   return new;
 end $$;
 create or replace trigger regra before insert on frota.checklists_diarios for each row execute function frota.tg_checklist();
@@ -708,7 +714,7 @@ begin
   if found then perform frota.verificar_vencimentos(); end if;
   return jsonb_build_object('id_usuario', u.id_usuario, 'nome', u.nome, 'perfil', u.perfil, 'tem_pin', u.pin_resumo is not null);
 exception when sqlstate 'FR001' then return jsonb_build_object('erro', sqlerrm); end $$;
-insert into frota.parametros values ('vencimentos_em', '""') on conflict do nothing;
+insert into frota.parametros values ('vencimentos_em', '""'), ('os_automatica', 'true') on conflict do nothing;
 
 -- cadastra ou edita uma pessoa. novo_link = true devolve o link, que só aparece nesta resposta
 create or replace function public.frota_usuario(chave text, dados jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$

@@ -276,7 +276,7 @@ begin
     if km is not null or h is not null then l := frota.ler_painel(v, km, h, 'checklist', em, just); end if;
     insert into frota.checklists_diarios (id_checklist, id_veiculo, id_leitura, id_motorista, momento, data_hora, itens, observacao) values (id, v, l.id_leitura, (select z.id_colaborador from frota.usuarios_perfis z where z.id_usuario = eu), d->>'momento', em, d->'itens', nullif(d->>'observacao', '')) returning id_os into os;
     for x in select z from jsonb_array_elements(coalesce(d->'fotos', '[]')) z loop perform frota.guarda_foto('checklists_diarios', id, x->>'img', coalesce(x->>'item', 'foto')); end loop;
-    r := jsonb_build_object('id_os', os, 'numero', (select z.numero from frota.os z where z.id_os = os), 'bloqueado', os is not null);
+    r := jsonb_build_object('id_os', os, 'numero', (select z.numero from frota.os z where z.id_os = os), 'bloqueado', (select z.critico_reprovado from frota.checklists_diarios z where z.id_checklist = id));
   when 'anomalia' then
     if length(trim(coalesce(d->>'descricao', ''))) < 5 then perform frota.falha('Descreva o problema.'); end if;
     os := frota.abrir_os(v, 'Corretiva Programada', 'manual', null, trim(d->>'descricao'), coalesce((d->>'para')::boolean, false), false, case when coalesce((d->>'para')::boolean, false) then 'Alta' else 'Normal' end, null, em);
@@ -349,6 +349,8 @@ begin
   when 'parametros' then perform frota.exige(array['Gestor / Engenheiro de Frota'], 'mudar limites');
     for y in select e.key, e.value from jsonb_each(d->'valores') e where e.key in ('aviso_preventiva_pct', 'aviso_preventiva_dias', 'aviso_documento_dias', 'salto_km_dia', 'salto_h_dia', 'sulco_tolerancia_mm', 'consumo_desvio_pct', 'pressao_quedas', 'pressao_queda_pct', 'pressao_janela_dias', 'produtividade_pct') loop
       if jsonb_typeof(y.value) <> 'number' or y.value::text::numeric < 0 then perform frota.falha('Os limites precisam ser números positivos.'); end if; update frota.parametros z set valor = y.value where z.nome = y.key; end loop; perform frota.verificar_vencimentos();
+  when 'os_automatica' then perform frota.exige(array['Gestor / Engenheiro de Frota'], 'ligar ou desligar a abertura automática de OS');
+    if jsonb_typeof(d->'ligada') is distinct from 'boolean' then perform frota.falha('Diga se é para ligar ou desligar.'); end if; insert into frota.parametros values ('os_automatica', d->'ligada') on conflict (nome) do update set valor = excluded.valor; r := jsonb_build_object('abertas', frota.verificar_vencimentos());
   when 'checklist_itens' then perform frota.exige(plan, 'mudar o checklist');
     if jsonb_typeof(d->'itens') <> 'array' or jsonb_array_length(d->'itens') = 0 or exists (select from jsonb_array_elements(d->'itens') z where length(trim(coalesce(z->>'item', ''))) < 3) then perform frota.falha('Cada item precisa de um nome.'); end if;
     if not exists (select from jsonb_array_elements(d->'itens') z where (z->>'critico')::boolean) then perform frota.falha('Deixe ao menos um item crítico.'); end if; update frota.parametros z set valor = d->'itens' where z.nome = 'checklist_itens';
