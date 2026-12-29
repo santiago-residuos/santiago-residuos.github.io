@@ -327,17 +327,22 @@ begin update frota.os_itens_pecas x set status = 'Devolvida' where x.id_moviment
 create or replace trigger frota_estorno after insert on pneus.est_movimentos for each row when (new.tipo = 'estorno') execute function frota.tg_estorno();
 
 -- ===== Preventivas e documentos =====
-alter table frota.planos_preventiva add column if not exists primeiro_km numeric(9,0) check (primeiro_km > 0), add column if not exists segue_tabela boolean not null default false, add column if not exists unica boolean not null default false, add column if not exists fonte text;
+alter table frota.planos_preventiva add column if not exists primeiro_km numeric(9,0) check (primeiro_km > 0), add column if not exists segue_tabela boolean not null default false, add column if not exists unica boolean not null default false, add column if not exists fonte text, add column if not exists primeiro_h numeric(8,0) check (primeiro_h > 0);
 -- primeiro_km: a primeira vez, quando é diferente do intervalo. segue_tabela: conta pela tabela do manual (10, 20, 30 mil km), não do dia em que o plano foi ligado. unica: feita uma vez, sai da lista.
+-- primeiro_h: planos que se revezam em paradas fixas (L em 600, 1.800; MP1 em 1.200, 3.600; MP2 em 2.400, 4.800). O vencimento é sempre a próxima marca, sem escorregar quando a revisão atrasa; feita um pouco antes, dentro da margem de aviso, já vale pela marca.
+create or replace function frota.vence_h(p frota.planos_preventiva, ultima numeric) returns numeric language sql stable set search_path = '' as $$
+  select case when ultima is null then null when p.primeiro_h is null then ultima + p.intervalo_h
+    else p.primeiro_h + greatest(floor((ultima - p.primeiro_h + p.intervalo_h * frota.par('aviso_preventiva_pct') / 100) / p.intervalo_h) + 1, 0) * p.intervalo_h end $$;
+revoke all on function frota.vence_h(frota.planos_preventiva, numeric) from public;
 drop view if exists frota.vw_preventivas;
 create view frota.vw_preventivas with (security_invoker = true) as
   select z.*, case when z.vencida then 'Vencida' when z.proxima then 'Próxima' when z.medidas = 0 then 'Sem dados' else 'Em dia' end as situacao from (
     select y.*, num_nonnulls(y.falta_km, y.falta_h, y.falta_dias) as medidas, coalesce(y.falta_km <= 0, false) or coalesce(y.falta_h <= 0, false) or coalesce(y.falta_dias < 0, false) as vencida,
       coalesce(y.falta_km <= y.aviso_km, false) or coalesce(y.falta_h <= y.aviso_h, false) or coalesce(y.falta_dias <= least(frota.par('aviso_preventiva_dias'), ceil((y.vence_em - y.ultima_data) * frota.par('aviso_preventiva_pct') / 100)), false) as proxima from (
       select x.*, x.vence_km - x.km_total as falta_km, x.vence_h - x.h_total as falta_h, x.vence_em - pneus.est_hoje() as falta_dias from (
-        select p.id_plano, p.nome, v.id_veiculo, v.prefixo, pv.ultima_data, pv.ultimo_km, pv.ultima_h, k.km_total, k.h_total, pv.ultima_data + p.intervalo_dias as vence_em, pv.ultima_h + p.intervalo_h as vence_h,
+        select p.id_plano, p.nome, v.id_veiculo, v.prefixo, pv.ultima_data, pv.ultimo_km, pv.ultima_h, k.km_total, k.h_total, pv.ultima_data + p.intervalo_dias as vence_em, frota.vence_h(p, pv.ultima_h) as vence_h,
           case when p.segue_tabela and pv.ultimo_km = 0 then coalesce(p.primeiro_km, p.intervalo_km) else pv.ultimo_km + p.intervalo_km end as vence_km,
-          p.intervalo_km * frota.par('aviso_preventiva_pct') / 100 as aviso_km, p.intervalo_h * frota.par('aviso_preventiva_pct') / 100 as aviso_h
+          p.intervalo_km * frota.par('aviso_preventiva_pct') / 100 as aviso_km, least(p.intervalo_h, p.primeiro_h) * frota.par('aviso_preventiva_pct') / 100 as aviso_h
         from frota.plano_veiculo pv join frota.planos_preventiva p using (id_plano) join frota.veiculos v on v.id_veiculo = pv.id_veiculo left join frota.vw_contador_atual k on k.id_veiculo = v.id_veiculo
         where pv.ativo and p.ativo and v.ativo and v.status <> 'Desmobilizado') x) y) z;
 
@@ -347,7 +352,7 @@ create or replace function frota.base_plano(p frota.planos_preventiva, lido nume
 create or replace function frota.ligar_planos(plano text, v text) returns int language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
-  insert into frota.plano_veiculo select p.id_plano, w.id_veiculo, pneus.est_hoje(), frota.base_plano(p, k.km_total, p.intervalo_km, p.primeiro_km), frota.base_plano(p, k.h_total, p.intervalo_h, null),
+  insert into frota.plano_veiculo select p.id_plano, w.id_veiculo, pneus.est_hoje(), frota.base_plano(p, k.km_total, p.intervalo_km, p.primeiro_km), frota.base_plano(p, k.h_total, p.intervalo_h, p.primeiro_h),
       not (p.unica and (coalesce(k.km_total >= coalesce(p.primeiro_km, p.intervalo_km), false) or coalesce(k.h_total >= p.intervalo_h, false)))
     from frota.planos_preventiva p join frota.veiculos w on w.ativo and (p.id_veiculo is null or p.id_veiculo = w.id_veiculo) and (p.categoria is null or p.categoria = w.categoria)
       and (nullif(trim(p.modelo), '') is null or starts_with(pneus.est_chave(w.modelo) || ' ', pneus.est_chave(p.modelo) || ' ')) -- "Accelo" vale para todo Accelo
@@ -385,7 +390,7 @@ end $$;
 create or replace function frota.tg_leitura_depois() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   -- primeira leitura do veículo: dá o ponto de partida aos planos que ainda não tinham
-  update frota.plano_veiculo x set ultimo_km = coalesce(x.ultimo_km, frota.base_plano(p, new.km_total, p.intervalo_km, p.primeiro_km)), ultima_h = coalesce(x.ultima_h, frota.base_plano(p, new.h_total, p.intervalo_h, null)),
+  update frota.plano_veiculo x set ultimo_km = coalesce(x.ultimo_km, frota.base_plano(p, new.km_total, p.intervalo_km, p.primeiro_km)), ultima_h = coalesce(x.ultima_h, frota.base_plano(p, new.h_total, p.intervalo_h, p.primeiro_h)),
       ativo = x.ativo and not (p.unica and (x.ultimo_km is null and coalesce(new.km_total >= coalesce(p.primeiro_km, p.intervalo_km), false) or x.ultima_h is null and coalesce(new.h_total >= p.intervalo_h, false)))
     from frota.planos_preventiva p where p.id_plano = x.id_plano and x.id_veiculo = new.id_veiculo and (x.ultimo_km is null and new.km_total is not null or x.ultima_h is null and new.h_total is not null);
   if frota.eu('migrando') is distinct from '1' then perform frota.verificar_vencimentos(new.id_veiculo); end if; return null; end $$;

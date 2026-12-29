@@ -260,7 +260,7 @@ begin
   when 'plano' then
     perform frota.exige(plan, 'editar planos');
     if num_nonnulls(nullif(d->>'intervalo_km', ''), nullif(d->>'intervalo_h', ''), nullif(d->>'intervalo_dias', '')) = 0 then perform frota.falha('Informe ao menos um intervalo: km, horas ou dias.'); end if;
-    id := frota.grava('planos_preventiva', 'id_plano', id, d, array['nome', 'modelo', 'categoria', 'id_veiculo', 'intervalo_km', 'intervalo_h', 'intervalo_dias', 'primeiro_km', 'fonte', 'itens', 'hh_estimado', 'ativo']); r := jsonb_build_object('id', id);
+    id := frota.grava('planos_preventiva', 'id_plano', id, d, array['nome', 'modelo', 'categoria', 'id_veiculo', 'intervalo_km', 'intervalo_h', 'intervalo_dias', 'primeiro_km', 'primeiro_h', 'fonte', 'itens', 'hh_estimado', 'ativo']); r := jsonb_build_object('id', id);
     if coalesce((d->>'aplicar')::boolean, false) then r := r || jsonb_build_object('veiculos', frota.aplicar_plano(id)); end if; perform frota.verificar_vencimentos();
   when 'plano_veiculo' then
     perform frota.exige(plan, 'ajustar planos');

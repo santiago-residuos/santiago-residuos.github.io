@@ -18,7 +18,7 @@ create or replace trigger a_exclui before delete on frota.preventiva_execucoes f
 create or replace function frota.venceu_em(p text, v text, d date, km numeric, h numeric, ate timestamptz) returns date language sql stable security definer set search_path = '' as $$
   select least(case when d + x.intervalo_dias < frota.dia(ate) then d + x.intervalo_dias end,
     (select frota.dia(min(l.data_hora)) from frota.contadores_leitura l where l.id_veiculo = v and l.anulada_em is null and frota.dia(l.data_hora) >= d and l.data_hora <= ate and l.km_total >= km + x.intervalo_km),
-    (select frota.dia(min(l.data_hora)) from frota.contadores_leitura l where l.id_veiculo = v and l.anulada_em is null and frota.dia(l.data_hora) >= d and l.data_hora <= ate and l.h_total >= h + x.intervalo_h))
+    (select frota.dia(min(l.data_hora)) from frota.contadores_leitura l where l.id_veiculo = v and l.anulada_em is null and frota.dia(l.data_hora) >= d and l.data_hora <= ate and l.h_total >= frota.vence_h(x, h)))
   from frota.planos_preventiva x where x.id_plano = p $$;
 create or replace function frota.tg_execucao() returns trigger language plpgsql security definer set search_path = '' as $$
 declare b frota.plano_veiculo;
