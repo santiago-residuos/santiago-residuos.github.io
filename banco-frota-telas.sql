@@ -391,11 +391,6 @@ begin
     update frota.usuarios_perfis x set pin_resumo = extensions.crypt(dados->>'novo', extensions.gen_salt('bf', 8)), pin_erros = 0, pin_bloqueado_ate = null where x.id_usuario = u.id_usuario; return '{"ok": true}';
   end if;
   perform frota.so_borracharia(acao, dados);
-  if acao in ('troca_painel', 'anular_leitura', 'veiculo_excluir', 'pneu_excluir', 'pneu_inativar', 'sucata_decidir', 'abastecimento_anular') then
-    if u.pin_resumo is null then return '{"erro": "Crie seu PIN para continuar.", "pin": "criar"}'; end if;
-    if pin is null then return '{"erro": "Digite seu PIN para confirmar.", "pin": "pedir"}'; end if;
-    if not frota.confere_pin(u.id_usuario, pin) then return '{"erro": "PIN incorreto. Depois de 5 erros ele fica bloqueado por 15 minutos.", "pin": "errado"}'; end if;
-  end if;
   em := least(clock_timestamp(), coalesce((dados->>'em')::timestamptz, clock_timestamp()));
   if em < clock_timestamp() - interval '60 days' then perform frota.falha('O lançamento é de mais de 60 dias atrás. Confira a data do aparelho.'); end if;
   r := '{"ok": true}'::jsonb || jsonb_strip_nulls(coalesce(frota.executa(id, acao, dados - 'em', em), '{}'));

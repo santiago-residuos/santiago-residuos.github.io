@@ -15,24 +15,25 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
-- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`: banco de dados próprio e acesso por link
+- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`: banco de dados próprio
+- `acesso.js`, `banco-acessos.sql`: entrada por e-mail e senha, autorizações por pessoa e tela Acessos
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql` e `banco-frota-gestao.sql`, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql` e, por último, `banco-acessos.sql`, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
-4. Abra uma vez em cada aparelho: `https://SEU-SITE/#chave-CHAVE`.
+4. Crie o acesso principal com uma linha em `pneus.usuarios` (`admin = true`, senha só como hash bcrypt) e a linha `'u-' || id` com perfil Administrador em `frota.usuarios_perfis`. Não guarde esse comando no repositório.
 
-- **Gestor:** acesso completo.
-- **Inspetor:** só lança sulco, pressão e hodômetro; não recebe custos, chassi nem RENAVAM.
-- **Trocar uma chave:** `select pneus.trocar_chave('inspetor');`. O link antigo para de funcionar na hora.
+- **Acessos:** existe um só acesso principal; só ele abre a tela Acessos, cria usuários e marca, por módulo, Visualizar, Criar, Editar, Excluir e Gestão (custos, histórico e importação). Na Manutenção vale a função escolhida. O usuário novo recebe senha provisória e cria a própria ao entrar.
+- **Quem confere é o banco:** cada função de `public` passa por `pneus.porta`, que valida a sessão, o módulo e a ação, e grava o nome de quem entrou. A tela só esconde o que não é permitido.
+- **Depois de executar qualquer outro `banco-*.sql`, execute `banco-acessos.sql` de novo.** Sem isso, as funções recriadas recusam todos os acessos.
 - **Descarte:** exige foto do pneu ou justificativa com nome; o banco recusa sem isso. As fotos ficam em `pneus.fotos`.
 - **Manutenção:** página própria em `manutencao/`, separada da Borracharia: OS, preventivas, checklist, combustível e indicadores (`nucleo.js`: acesso, dados e fila sem internet; `telas.js`: o que aparece; `painel.js`: indicadores e gráficos; `gestao.js`: abastecimento, impressão, importação e exportação; `acoes.js`: formulários e botões; `sw.js`: abre sem internet). Esquema `frota`, com tabelas em `banco-frota.sql`, travas, OS automáticas e auditoria em `banco-frota-regras.sql`, as funções das telas em `banco-frota-telas.sql`, e indicadores, custos, abastecimento e importação em `banco-frota-gestao.sql`. Plano preventivo com `segue_tabela` conta pelas marcas do manual (10, 20, 30 mil km) e entra sozinho em veículo novo do mesmo modelo (`frota.ligar_planos`). Os planos de fabricante estão em `banco-frota-planos.sql`.
 - **Borracharia e cadastro de veículos:** telas de `app.js` (`#painel`, `#veiculos`, `#pneus`, `#previsao`, `#ajustes`). O cadastro de veículos é um só e fica aqui, em `pneus.docs`. O gatilho `frota_recebe` leva cada veículo gravado para Manutenção (`frota.recebe`), e `frota.espelha` traz de volta o hodômetro e o horímetro lançados lá. Pneus ficam só na Borracharia; o banco recusa em Manutenção o que é de pneu ou de cadastro (`frota.so_borracharia`).
-- **Acesso ao módulo:** link pessoal `manutencao/#chave-...`, sem senha; PIN só para aprovações e aparelho compartilhado. Ao mudar arquivos de `manutencao/`, suba o número da versão em `index.html` e `sw.js`.
+- **Acesso ao módulo:** o mesmo e-mail e senha do sistema, com a função definida em Acessos. Ao mudar arquivos de `manutencao/`, suba o número da versão em `index.html` e `sw.js`.
 - **Indicadores:** cada cartão do Painel traz a fórmula no botão de informação. Sem dado suficiente, mostra "Sem dados" e o que falta, nunca zero. `frota.vw_custos` e `frota.vw_notas` juntam os custos por centro e as notas, prontas para o Financeiro.
 - **Demonstração:** `banco-frota-demo.sql` cria uma frota fictícia com 180 dias de histórico. Só roda em banco vazio; não executar no banco em uso.
 - **Lavagens:** `pneus.lavagens`, `pneus.lavagem_fotos` e `pneus.lavagem_auditoria`. O banco só conclui com as duas fotos, KM, horímetro e responsáveis. O inspetor lança e conclui; só o gestor corrige ou exclui, com histórico. Nada é apagado de fato.

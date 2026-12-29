@@ -717,7 +717,7 @@ declare u frota.usuarios_perfis; id text := coalesce(dados->>'id_usuario', frota
 begin
   perform frota.entrar(chave); perform frota.exige('{}', 'cadastrar pessoas');
   if pin is not null and pin !~ '^\d{4,6}$' then perform frota.falha('O PIN tem de 4 a 6 números.'); end if;
-  if id like 'link-%' and (dados ? 'perfil' or coalesce((dados->>'novo_link')::boolean, false)) then perform frota.falha('Os links gerais são trocados na configuração do banco.'); end if;
+  if id ~ '^(link|u)-' and dados ?| array['nome', 'perfil', 'ativo', 'novo_link', 'pin'] then perform frota.falha('Nome, função e situação de quem entra com e-mail são mudados em Acessos.'); end if;
   insert into frota.usuarios_perfis (id_usuario, nome, perfil, id_colaborador, valor_hora, jornada_semanal) select id, coalesce(dados->>'nome', c.nome), dados->>'perfil', c.id, (dados->>'valor_hora')::numeric, (dados->>'jornada_semanal')::numeric from (select 1) z left join pneus.est_colaboradores c on c.id = dados->>'id_colaborador'
     where not exists (select from frota.usuarios_perfis x where x.id_usuario = id);
   if not found then update frota.usuarios_perfis x set nome = coalesce(dados->>'nome', x.nome), perfil = coalesce(dados->>'perfil', x.perfil), valor_hora = coalesce((dados->>'valor_hora')::numeric, x.valor_hora), jornada_semanal = coalesce((dados->>'jornada_semanal')::numeric, x.jornada_semanal), ativo = coalesce((dados->>'ativo')::boolean, x.ativo) where x.id_usuario = id; end if;

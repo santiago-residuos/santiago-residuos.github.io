@@ -1,22 +1,20 @@
 // Liga o sistema ao banco próprio quando ele roda fora do claude.ai.
-// O acesso vem no link (#chave-...), fica guardado no aparelho e some da barra de endereço.
+// Quem entra e o que cada pessoa pode fazer ficam em acesso.js.
 if (!self.claude?.use && self.BANCO?.url) {
-  const m = location.hash.match(/^#chave-([a-f0-9]{32})$/); let chave = m?.[1] || '';
-  try { if (chave) localStorage.setItem('pneus-chave', chave); else chave = localStorage.getItem('pneus-chave') || ''; } catch {}
-  if (m) history.replaceState(null, '', location.pathname);
   const falha = (code, message = code) => Object.assign(new Error(message), { code });
   async function rpc(f, corpo) {
     let r; const c = new AbortController(), t = setTimeout(() => c.abort(), /foto|ver_|anexar|importar|ler_fichas/.test(f) ? 60000 : 15000);
-    try { r = await fetch(`${BANCO.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: BANCO.chavePublica }, body: JSON.stringify({ chave, ...corpo }) }); if (!r.ok) throw 0; r = await r.json(); }
+    try { r = await fetch(`${BANCO.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: BANCO.chavePublica }, body: JSON.stringify({ chave: ACESSO.chave, ...corpo }) }); if (!r.ok) throw 0; r = await r.json(); }
     catch { throw falha('unavailable'); } finally { clearTimeout(t); }
-    if (r.erro) throw Object.assign(falha({ chave: 'sem_acesso', descarte: 'descarte' }[r.erro] || 'invalid_argument'), { r });
+    if (r.erro) throw Object.assign(falha({ chave: 'sem_acesso', trocar: 'sem_acesso', descarte: 'descarte' }[r.erro] || 'invalid_argument'), { r });
     return r;
   }
+  const ve = m => ACESSO.pode(m, 'ver');
   const D = { veiculos: new Map(), pneus: new Map(), config: new Map() }, ouv = []; let desde = null, papel = '', pend = 0;
   const foto = (id, d) => ({ id, exists: d != null, data: () => d, metadata: { fromCache: false } });
   const avisa = c => ouv.filter(o => o.c === c).forEach(o => o.f(o.id ? foto(o.id, D[c].get(o.id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } }));
   async function puxar() {
-    const ini = pend, r = await rpc('ler', { desde }); papel = r.papel;
+    const ini = pend, r = await rpc('ler', { desde }); papel = r.papel; ACESSO.novo(r.eu);
     if (pend || ini) return; // não sobrepõe o que está sendo gravado agora
     desde = r.agora; const mud = new Set();
     for (const { c, id, d } of r.docs) { if (JSON.stringify(D[c].get(id)) === JSON.stringify(d ?? undefined)) continue; d ? D[c].set(id, d) : D[c].delete(id); mud.add(c); }
@@ -25,7 +23,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   // lavagens: tabelas próprias; se o banco ainda não tem o módulo, o resto do sistema segue igual
   const lavs = new Map(); let lDesde = null, lOuve = null, lErro = 0;
   const lPoe = l => { const a = lavs.get(l.id); if (a && Date.parse(a.alterado) > Date.parse(l.alterado)) return 0; if (a && a.alterado === l.alterado) return 0; lavs.set(l.id, l); return 1; };
-  async function lPuxa() { let r; try { r = await rpc('ler_lavagens', { desde: lDesde }); lErro = 0; } catch { lErro = 1; return; } lDesde = r.agora; if (r.itens.filter(lPoe).length) lOuve?.(lavs); }
+  async function lPuxa() { if (!ve('lavagens')) return; let r; try { r = await rpc('ler_lavagens', { desde: lDesde }); lErro = 0; } catch { lErro = 1; return; } lDesde = r.agora; if (r.itens.filter(lPoe).length) lOuve?.(lavs); }
   const lavagens = {
     ouvir: f => { lOuve = f; f(lavs); }, puxar: () => Promise.all([puxar(), lPuxa()]).catch(() => {}), get erro() { return lErro; },
     gravar: async (id, acao, dados, usuario) => { const { item } = await rpc('gravar_lavagem', { id, acao, dados, usuario }); lPoe(item); return item; },
@@ -35,7 +33,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   // equipamentos de medição: mesmo esquema das lavagens
   const eqs = { q: new Map(), ev: new Map() }; let eDesde = null, eOuve = null, eErro = 0;
   const ePoe = (m, x) => { const a = m.get(x.id); if (a && Date.parse(a.alterado) >= Date.parse(x.alterado)) return 0; m.set(x.id, x); return 1; };
-  async function ePuxa() { let r; try { r = await rpc('ler_equipamentos', { desde: eDesde }); } catch { if (!eErro) { eErro = 1; eOuve?.(eqs); } return; } const v = eErro; eErro = 0; eDesde = r.agora; if (r.itens.filter(x => ePoe(eqs.q, x)).length + r.eventos.filter(x => ePoe(eqs.ev, x)).length || v) eOuve?.(eqs); }
+  async function ePuxa() { if (!ve('equipamentos')) return; let r; try { r = await rpc('ler_equipamentos', { desde: eDesde }); } catch { if (!eErro) { eErro = 1; eOuve?.(eqs); } return; } const v = eErro; eErro = 0; eDesde = r.agora; if (r.itens.filter(x => ePoe(eqs.q, x)).length + r.eventos.filter(x => ePoe(eqs.ev, x)).length || v) eOuve?.(eqs); }
   const eEv = async (f, c) => { const { item } = await rpc(f, c); ePoe(eqs.ev, item); return item; };
   const equip = {
     ouvir: f => { eOuve = f; f(eqs); }, get erro() { return eErro; },
@@ -49,7 +47,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   function fazEscala(area) {
     const esq = { c: new Map(), a: new Map(), v: 0 }; let sDesde = null, sOuve = null, sErro = 0; const sf = area === 'op' ? '_op' : '';
     function sPoe(r) { let n = 0; for (const c of r.itens) n += ePoe(esq.c, c); for (const a of r.ajustes) { if (a.anulado_em) n += esq.a.delete(a.id); else n += ePoe(esq.a, a); } if (n) esq.v++; return n; }
-    async function puxa() { let r; try { r = await rpc('ler_escala' + sf, { desde: sDesde }); } catch { if (!sErro) { sErro = 1; sOuve?.(esq); } return; } const v = sErro; sErro = 0; sDesde = r.agora; if (sPoe(r) || v) sOuve?.(esq); }
+    async function puxa() { if (area === 'op' ? !ve('escala_op') && !ve('diaria') : !ve('escala')) return; let r; try { r = await rpc('ler_escala' + sf, { desde: sDesde }); } catch { if (!sErro) { sErro = 1; sOuve?.(esq); } return; } const v = sErro; sErro = 0; sDesde = r.agora; if (sPoe(r) || v) sOuve?.(esq); }
     const sFaz = async (f, c) => { sPoe(await rpc(f, c)); };
     return {
       puxa, ouvir: f => { sOuve = f; f(esq); }, get erro() { return sErro; },
@@ -62,7 +60,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   // estoque: além da leitura periódica, um canal do Supabase Realtime avisa na hora que algo mudou; o aviso não traz dados
   const est = { p: new Map(), f: new Map(), c: new Map(), l: new Map(), o: new Map(), b: new Map(), z: new Map(), m: new Map(), v: 0 }; let kDesde = null, kOuve = null, kErro = 0, kVivo = 0;
   function kPoe(r) { let n = 0; for (const [k, L] of [['p', r.produtos], ['f', r.fornecedores], ['c', r.clientes], ['l', r.locais], ['o', r.colaboradores || []], ['z', r.centros || []]]) for (const x of L) n += ePoe(est[k], x); for (const b of r.baixas || []) if (!est.b.has(b.mov + '|' + b.por_mov)) { est.b.set(b.mov + '|' + b.por_mov, b); n++; } for (const m of r.movimentos) if (!est.m.has(m.id)) { est.m.set(m.id, m); n++; } if (n) est.v++; return n; }
-  async function kPuxa() { let r; try { r = await rpc('ler_estoque', { desde: kDesde }); } catch { if (!kErro) { kErro = 1; kOuve?.(est); } return; } const v = kErro; kErro = 0; kDesde = r.agora; if (kPoe(r) || v) kOuve?.(est); }
+  async function kPuxa() { if (!ve('estoque')) return; let r; try { r = await rpc('ler_estoque', { desde: kDesde }); } catch { if (!kErro) { kErro = 1; kOuve?.(est); } return; } const v = kErro; kErro = 0; kDesde = r.agora; if (kPoe(r) || v) kOuve?.(est); }
   function kLiga(n = 0) {
     let w, bate, junta; const url = `${BANCO.url.replace(/\/$/, '').replace(/^http/, 'ws')}/realtime/v1/websocket?apikey=${encodeURIComponent(BANCO.chavePublica)}&vsn=1.0.0`, manda = (topic, event, payload) => w.send(JSON.stringify({ topic, event, payload, ref: String(Date.now()) }));
     const muda = x => { if (kVivo !== x) { kVivo = x; kOuve?.(est); } };
@@ -83,7 +81,7 @@ if (!self.claude?.use && self.BANCO?.url) {
   const oNo = f => f.data >= oDe && f.data <= oAte, oPoe = f => { const a = ops.f.get(f.id); if (a && Date.parse(a.alterado) >= Date.parse(f.alterado)) return 0; if (f.situacao === 'excluida' || !oNo(f)) return +ops.f.delete(f.id); ops.f.set(f.id, f); return 1; };
   const oResumo = async () => { const { meses, setores, ult, pendentes } = await rpc('resumo_fichas', {}); ops.r = { meses, setores, ult, pendentes }; ops.v++; };
   async function oPuxa(tudo) {
-    if (!oDe) return; const de = oDe, ate = oAte, vez = tudo ? ++oFila : oFila; if (tudo) oCarr = 1;
+    if (!oDe || !ve('operacional')) return; const de = oDe, ate = oAte, vez = tudo ? ++oFila : oFila; if (tudo) oCarr = 1;
     try { const r = await rpc('ler_fichas', { de, ate, desde: tudo ? null : oDesde }); if (vez !== oFila) return; const v = oErro; oErro = 0; oCarr = 0; oDesde = r.agora; let n = 0; if (tudo) { ops.f = new Map(r.itens.map(f => [f.id, f])); ops.v++; n = 1; } else for (const f of r.itens) n += oPoe(f); if (n || tudo) { ops.v++; await oResumo(); } if (n || v) oOuve?.(ops); }
     catch { if (vez !== oFila) return; oCarr = 0; const v = oErro; oErro = 1; if (tudo) oDesde = null; if (!v || tudo) oOuve?.(ops); }
   }
@@ -106,10 +104,10 @@ if (!self.claude?.use && self.BANCO?.url) {
     collection: c => ({ onSnapshot: f => ouvir(c, null, f) }),
   };
   async function abrir() {
-    if (!chave) return { semAcesso: true };
-    for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { try { localStorage.removeItem('pneus-chave'); } catch {} return { semAcesso: true }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
-    await Promise.all([lPuxa(), ePuxa(), escala.puxa(), escalaOp.puxa(), kPuxa()]); kLiga();
-    const ciclo = () => { if (!document.hidden) { puxar().catch(() => {}); lPuxa(); ePuxa(); escala.puxa(); escalaOp.puxa(); kPuxa(); if (/operacional/.test(location.hash)) oPuxa(!oDesde); } };
+    const falta = await ACESSO.iniciar(); if (falta) return { semAcesso: falta };
+    for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { ACESSO.limpa(); return { semAcesso: 'entrar' }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
+    await Promise.all([lPuxa(), ePuxa(), escala.puxa(), escalaOp.puxa(), kPuxa()]); if (ve('estoque')) kLiga();
+    const ciclo = () => { if (!document.hidden) { puxar().catch(e => { if (e.code === 'sem_acesso' && !document.querySelector('dialog[open]')) { if (e.r?.erro === 'chave') ACESSO.limpa(); location.reload(); } }); lPuxa(); ePuxa(); escala.puxa(); escalaOp.puxa(); kPuxa(); if (/operacional/.test(location.hash)) oPuxa(!oDesde); } };
     setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
     return db;
   }

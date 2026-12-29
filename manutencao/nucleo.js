@@ -35,9 +35,9 @@ const lanca = () => !!D;
 // ===== acesso =====
 const guarda = { ler: k => { try { return localStorage.getItem(k); } catch { return null; } }, por: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
 let demo = guarda.ler('frota-modo') === 'demo', CH = '', ses = null;
-{ const m = location.hash.match(/^#(chave|demo)-([a-f0-9]{32,64})$/);
+{ const m = location.hash.match(/^#(demo)-([a-f0-9]{32,64})$/);
   if (m) { demo = m[1] === 'demo'; guarda.por('frota-modo', demo ? 'demo' : null); guarda.por(demo ? 'frota-demo' : 'frota-chave', m[2]); guarda.por(demo ? 'frota-demo-sessao' : 'frota-sessao', null); history.replaceState(null, '', location.pathname + '#inicio'); } }
-const kSes = () => demo ? 'frota-demo-sessao' : 'frota-sessao', kChave = () => demo ? guarda.ler('frota-demo') : guarda.ler('frota-chave') || guarda.ler('pneus-chave');
+const kSes = () => demo ? 'frota-demo-sessao' : 'frota-sessao', kChave = () => demo ? guarda.ler('frota-demo') : ACESSO.chave;
 function acharChave() { try { ses = JSON.parse(guarda.ler(kSes()) || 'null'); } catch { ses = null; } if (ses && ses.ate < Date.now()) { guarda.por(kSes(), null); ses = null; } CH = ses?.chave || kChave() || ''; }
 acharChave();
 const BK = () => (demo && self.BANCO_DEMO) || self.BANCO;
@@ -64,11 +64,12 @@ function indexar() {
 }
 let lendo = null, ciclos = 0;
 async function puxar(tudo) {
+  if (!CH || (!demo && ACESSO.eu?.trocar)) return render();
   if (lendo) { await lendo; if (!tudo) return; }
   return lendo = (async () => {
     try {
       const r = await rpc('frota_ler', { versao: tudo || ++ciclos % 20 === 0 ? null : D?.v ?? null }); const antes = semRede; semRede = false; ultima = Date.now();
-      if (r.erro) { if (ses) { guarda.por(kSes(), null); acharChave(); lendo = null; return puxar(1); } semAcesso = r.erro; D = null; render(); return; }
+      if (r.erro) { if (ses) { guarda.por(kSes(), null); acharChave(); lendo = null; return puxar(1); } semAcesso = r.erro; D = null; if (/e-mail e senha/.test(r.erro)) { ACESSO.limpa(); CH = ''; } render(); return; }
       semAcesso = ''; if (!r.igual) { D = r; indexar(); bd('kv', 'readwrite', s => s.put(r, kRet())).catch(() => {}); render(); } else if (antes) render();
     } catch (e) { if (!(e instanceof SemRede)) throw e; if (!semRede) { semRede = true; render(); } }
   })().catch(e => console.error(e)).finally(() => { lendo = null; });
@@ -102,7 +103,9 @@ async function enviarFila() {
   try {
     await lerFila();
     for (const x of FILA.filter(x => !x.erro)) {
-      let r; try { r = await rpc('frota_fazer', { id: x.op, acao: x.acao, dados: x.dados }, x.ch, 60000); } catch (e) { if (e instanceof SemRede) break; r = { erro: e.message }; }
+      let r; if (!D) break; // o que outra pessoa lançou neste aparelho só vai com o acesso dela
+      if (!demo && x.quem && x.quem !== D.eu.nome && !/link geral/.test(x.quem)) { await bd('fila', 'readwrite', s => s.put({ ...x, erro: `Lançado por ${x.quem}. Entre com esse acesso para enviar.` })); continue; }
+      try { r = await rpc('frota_fazer', { id: x.op, acao: x.acao, dados: x.dados }, demo ? x.ch : CH, 60000); } catch (e) { if (e instanceof SemRede) break; r = { erro: e.message }; }
       if (r.erro) await bd('fila', 'readwrite', s => s.put({ ...x, erro: r.erro })); else { await bd('fila', 'readwrite', s => s.delete(x.n)); foi++; }
     }
     if (foi) { await puxar(1); avisar(`${qtd(foi, 'lançamento enviado', 'lançamentos enviados')}.`); }
