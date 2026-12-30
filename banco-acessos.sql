@@ -100,6 +100,12 @@ begin
   elsif f = 'gravar_vencimentos' then m := 'vencimentos'; q := '{editar}';
   elsif f = 'corrigir_frequencia' then m := 'frequencia'; q := '{editar}';
   elsif f in ('importar_fichas', 'auditoria_ficha') then m := 'operacional'; q := '{gestao}';
+  elsif f in ('ler_acidentes', 'ver_anexo_acidente') then m := 'acidentes'; q := '{ver}';
+  elsif f = 'auditoria_acidente' then m := 'acidentes'; q := '{gestao}';
+  elsif f in ('gravar_acidente', 'tirar_anexo_acidente') then -- quem registrou completa o próprio registro enquanto está aberto
+    m := 'acidentes'; select l.criado_por into x from pneus.acidentes l where l.id = coalesce(a->>'id', (select y.acidente from pneus.acid_anexos y where y.n = (a->>'n')::bigint));
+    q := case when a->>'acao' = 'excluir' then '{excluir}' when a->>'acao' in ('encerrar', 'reabrir') then '{editar}' when x is null then '{criar}' when x = u.nome then '{criar,editar}' else '{editar}' end;
+  elsif f = 'anexar_acidente' then m := 'acidentes'; q := '{criar,editar}';
   else return jsonb_build_object('erro', 'permissao'); end if; -- função nova sem regra aqui fica fechada
   if q is not null and not exists (select from unnest(q) y where pneus.pode(u, m, y)) then return jsonb_build_object('erro', 'permissao'); end if;
   if f = 'importar_estoque' and not pneus.pode(u, m, 'editar') or f = 'importar_fichas' and not pneus.pode(u, m, 'criar') then return jsonb_build_object('erro', 'permissao'); end if; -- importar também grava
@@ -210,7 +216,7 @@ begin
       if v = 'null' or v = '""' then continue; end if;
       if v #>> '{}' not in ('Gestor / Engenheiro de Frota', 'PCM', 'Mecânico / Técnico', 'Borracheiro / Técnico de Pneus', 'Almoxarife', 'Motorista') then return jsonb_build_object('erro', 'dados'); end if; pe := pe || jsonb_build_object(m, v);
     else
-      if m not in ('borracharia', 'lavagens', 'equipamentos', 'escala', 'escala_op', 'diaria', 'frequencia', 'vencimentos', 'estoque', 'operacional') or jsonb_typeof(v) <> 'array' or exists (select from jsonb_array_elements(v) y where y #>> '{}' not in ('ver', 'criar', 'editar', 'excluir', 'gestao')) then return jsonb_build_object('erro', 'dados'); end if;
+      if m not in ('borracharia', 'lavagens', 'equipamentos', 'escala', 'escala_op', 'diaria', 'frequencia', 'vencimentos', 'estoque', 'operacional', 'acidentes') or jsonb_typeof(v) <> 'array' or exists (select from jsonb_array_elements(v) y where y #>> '{}' not in ('ver', 'criar', 'editar', 'excluir', 'gestao')) then return jsonb_build_object('erro', 'dados'); end if;
       l := (select jsonb_agg(z) from unnest(array['ver', 'criar', 'editar', 'excluir', 'gestao']) z where z = 'ver' or v ? z); if v <> '[]' then pe := pe || jsonb_build_object(m, l); end if; -- toda autorização inclui visualizar
     end if;
   end loop;

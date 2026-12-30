@@ -9,6 +9,7 @@ const ACESSO = (() => {
   const s = le(); let chave = s.chave || '', eu = s.eu || null;
   const MODS = {
     borracharia: ['Borracharia', 'tire_repair', { ver: 'Painel, veículos, pneus e previsão', criar: 'Lançar medições e hodômetros', editar: 'Cadastrar e alterar veículos e pneus', excluir: 'Excluir veículos e pneus', gestao: 'Painel completo' }],
+    acidentes: ['Acidentes de trânsito', 'car_crash', { ver: 'Lista e fotos, sem dados pessoais', criar: 'Registrar e anexar', editar: 'Corrigir e encerrar. Vê CNH, CRLV e telefone', excluir: 'Excluir registro. Vê CNH, CRLV e telefone', gestao: 'Excel e histórico. Vê CNH, CRLV e telefone' }],
     lavagens: ['Lavagens', 'local_car_wash', { criar: 'Fazer lavagens', editar: 'Corrigir lavagem concluída', gestao: 'Relatórios e histórico' }],
     equipamentos: ['Controle de equipamentos de medição', 'handyman', { criar: 'Conferências e ocorrências', editar: 'Cadastrar, calibrar e alterar', excluir: 'Anular registros', gestao: 'Custos e histórico' }],
     escala: ['Escala DSR Manut. / Lavador', 'calendar_month', { criar: 'Cadastrar colaborador', editar: 'Alterar escala e substituir', gestao: 'Relatórios e histórico' }],
@@ -33,13 +34,14 @@ const ACESSO = (() => {
   regra('borracharia', 'editar', 'novoV editV novoT novoTem editT importar impOk lote centros lotePn jogo retirar descartar receber conserto montar montarT enviar voltar manutT voltarM mover'); regra('borracharia', 'excluir', 'delV delT');
   regra('lavagens', 'criar', 'lvNova lvAbre lvSalva'); regra('lavagens', 'criar excluir', 'lvDesc'); regra('lavagens', 'editar', 'lvCorr'); regra('lavagens', 'excluir', 'lvExc');
   regra('equipamentos', 'criar editar', 'eqConf eqOco eqUso'); regra('equipamentos', 'editar', 'eqNovo eqFrota eqEdit eqReg eqMan eqSitu'); regra('equipamentos', 'excluir', 'eqAnula');
+  regra('acidentes', 'criar', 'adNovo'); regra('acidentes', 'criar editar', 'adEdit adTira'); regra('acidentes', 'editar', 'adEnc adReab'); regra('acidentes', 'excluir', 'adExc'); regra('acidentes', 'gestao', 'adXls adHist');
   regra('escala', 'criar', 'esNovo'); regra('escala', 'editar', 'esEdit esSub esSit esDesf'); regra('escala', 'excluir', 'esExc'); regra('escala', 'gestao', 'esHist');
   regra('diaria', 'criar editar', 'diNovaF diPoe diDelF diCopia diSalva diDesc'); regra('diaria', 'gestao', 'diHist');
   regra('frequencia', 'gestao', 'fqXls'); regra('vencimentos', 'editar', 'vcEdita'); regra('vencimentos', 'gestao', 'vcXls');
   regra('estoque', 'criar', 'ekEnt ekSai ekTroca'); regra('estoque', 'criar editar', 'ekFim'); regra('estoque', 'editar', 'ekAju ekLote ekEpiL ekEpi1 ekIna1'); regra('estoque', 'excluir', 'ekEstn ekEstE'); regra('estoque', 'gestao', 'ekHist');
   regra('operacional', 'criar', 'opNova opDaEsc'); regra('operacional', 'editar', 'opEdita'); regra('operacional', 'excluir', 'opExc'); 
   function deixa(a, d = {}) {
-    if (livre()) return true; if (a === 'ir') return rota(d.r); if (a === 'add') return Object.keys(R).some(k => ['novoV', 'inspSel', 'lvNova', 'eqNovo', 'esNovo', 'ekEnt', 'opNova'].includes(k) && deixa(k)); if (a === 'ekItem' || a === 'ekCad') return pode('estoque', d.id ? 'editar' : 'criar');
+    if (livre()) return true; if (a === 'ir') return rota(d.r); if (a === 'add') return Object.keys(R).some(k => ['novoV', 'inspSel', 'adNovo', 'lvNova', 'eqNovo', 'esNovo', 'ekEnt', 'opNova'].includes(k) && deixa(k)); if (a === 'ekItem' || a === 'ekCad') return pode('estoque', d.id ? 'editar' : 'criar');
     if (a === 'opImp') return pode('operacional', 'gestao') && pode('operacional', 'criar'); if (a === 'ekImp' || a === 'ekImpOk') return pode('estoque', 'gestao') && pode('estoque', 'editar');
     const x = R[a]; return !x || pode(x[0] === 'escala' && location.hash === '#oper' ? 'escala_op' : x[0], ...x[1]);
   }
@@ -115,7 +117,7 @@ function moduloAcessos({ $, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, avi
       ${H.length ? `<section class="card"><header><h2>Últimas mudanças</h2><p>O que foi alterado nos acessos</p></header><ul class="lt pc">${H.slice(0, 15).map(h => `<li><span><b>${esc(h.por)}</b> ${esc(h.acao)}${/^trocou|cópia/.test(h.acao) ? '' : `: ${esc(h.alvo)}`}</span><span class="mut sm">${quando(h.quando)}</span></li>`).join('')}</ul></section>` : ''}</div>`;
   }
   const sorteia = () => { const A = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint32Array(10)); return [...r].map((x, i) => (i === 5 ? '-' : '') + A[x % A.length]).join(''); };
-  const TUDO = Object.keys(ACOES), PRONTOS = { nada: ['Limpar', () => ({})], ver: ['Só visualizar tudo', () => Object.fromEntries(Object.keys(MODS).map(k => [k, ['ver', 'gestao']]))], lanca: ['Lançar no dia a dia', () => Object.fromEntries(Object.keys(MODS).map(k => [k, ['borracharia', 'lavagens', 'equipamentos', 'diaria', 'operacional'].includes(k) ? ['ver', 'criar'] : ['ver']]))], tudo: ['Tudo, menos cadastrar pessoas', () => ({ ...Object.fromEntries(Object.keys(MODS).map(k => [k, TUDO])), manutencao: 'Gestor / Engenheiro de Frota' })] };
+  const TUDO = Object.keys(ACOES), PRONTOS = { nada: ['Limpar', () => ({})], ver: ['Só visualizar tudo', () => Object.fromEntries(Object.keys(MODS).map(k => [k, ['ver', 'gestao']]))], lanca: ['Lançar no dia a dia', () => Object.fromEntries(Object.keys(MODS).map(k => [k, ['borracharia', 'lavagens', 'equipamentos', 'diaria', 'operacional', 'acidentes'].includes(k) ? ['ver', 'criar'] : ['ver']]))], tudo: ['Tudo, menos cadastrar pessoas', () => ({ ...Object.fromEntries(Object.keys(MODS).map(k => [k, TUDO])), manutencao: 'Gestor / Engenheiro de Frota' })] };
   const marca = p => { dlg.querySelectorAll('[data-m]').forEach(c => c.checked = (p[c.dataset.m] || []).includes(c.dataset.p)); $('ac-man').value = p.manutencao || ''; };
   const lePerms = () => { const p = {}; dlg.querySelectorAll('[data-m]:checked').forEach(c => (p[c.dataset.m] ??= []).push(c.dataset.p)); if ($('ac-man').value) p.manutencao = $('ac-man').value; return p; };
   document.addEventListener('change', e => { const c = e.target; if (!c.dataset?.m || !dlg.contains(c)) return; const G = [...dlg.querySelectorAll(`[data-m="${c.dataset.m}"]`)]; if (c.dataset.p === 'ver') { if (!c.checked) G.forEach(x => x.checked = false); } else if (c.checked) G.find(x => x.dataset.p === 'ver').checked = true; });
