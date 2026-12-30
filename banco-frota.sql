@@ -386,6 +386,8 @@ create table if not exists frota.operacoes (id text primary key check (id ~ '^[A
 create table if not exists frota.sessoes (resumo bytea primary key, id_usuario text not null references frota.usuarios_perfis, ate timestamptz not null); -- pessoa que entrou com PIN num aparelho compartilhado
 insert into frota.parametros values ('em_uso', 'false'), ('demonstracao', 'false') on conflict do nothing;
 
+create index if not exists sessoes_usuario on frota.sessoes (id_usuario);
+create index if not exists pneu_sulco_veiculo on frota.pneu_inspecoes_sulco (id_veiculo);
 -- nada é acessível de fora: a entrada é só pelas funções de public
 do $$ declare t text; begin
   for t in select c.relname from pg_class c where c.relnamespace = 'frota'::regnamespace and c.relkind = 'r' loop execute format('alter table frota.%I enable row level security', t); end loop;

@@ -47,6 +47,10 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - **Estoque:** ver a seção abaixo.
 - As versões anteriores de cada registro ficam em `pneus.historico`.
 
+### Cópia de segurança
+
+O plano gratuito do Supabase não guarda cópias. Em Acessos, o acesso principal baixa todos os dados em um arquivo (`copia_seguranca`), sem senhas, PINs nem sessões. `banco-restaurar.sql` carrega o arquivo em um banco novo; as instruções estão no início dele. O arquivo tem dados pessoais e nunca deve entrar neste repositório.
+
 ### Estoque
 
 Modelado a partir da planilha CONTROLE DE ESTOQUE. O PostgreSQL foi escolhido porque saldo, custo médio e Kardex dependem de chaves estrangeiras, índices únicos e travas dentro de uma transação.

@@ -9,6 +9,7 @@ create table if not exists pneus.usuarios (
 );
 create unique index if not exists usuarios_um_admin on pneus.usuarios (admin) where admin; -- um só acesso principal
 create table if not exists pneus.usuario_sessoes (resumo bytea primary key, usuario text not null references pneus.usuarios on delete cascade, ate timestamptz not null);
+create index if not exists usuario_sessoes_usuario on pneus.usuario_sessoes (usuario);
 create table if not exists pneus.entradas (n bigint generated always as identity primary key, email text not null, ip text not null, ok boolean not null, quando timestamptz not null default clock_timestamp());
 create index if not exists entradas_quando on pneus.entradas (quando);
 create table if not exists pneus.acesso_auditoria (n bigint generated always as identity primary key, por text not null, acao text not null, alvo text not null, detalhe jsonb, quando timestamptz not null default clock_timestamp());
@@ -112,7 +113,7 @@ do $$
 declare r record; corpo text; ch text; js text; cfg text;
 begin
   for r in select p.oid, p.proname, p.provolatile, p.proargnames n, p.proconfig c, pg_get_functiondef(p.oid) def, pg_get_function_arguments(p.oid) args, pg_get_function_identity_arguments(p.oid) ia
-    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proargnames[1] = 'chave' and p.proname !~ '^frota_' and p.proname not in ('sair', 'renovar', 'minha_senha', 'acessos', 'gravar_acesso') and p.prosrc not like '%pneus.porta(%' loop
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proargnames[1] = 'chave' and p.proname !~ '^frota_' and p.proname not in ('sair', 'renovar', 'minha_senha', 'acessos', 'gravar_acesso', 'copia_seguranca') and p.prosrc not like '%pneus.porta(%' loop
     execute regexp_replace(r.def, '^CREATE OR REPLACE FUNCTION public\.', 'CREATE OR REPLACE FUNCTION pneus.');
     select string_agg(case when x = 'usuario' then 'pneus.quem()' else quote_ident(x) end, ', ' order by i), string_agg(format('%L, %I', x, x), ', ' order by i) filter (where x not in ('chave', 'usuario', 'imagem', 'arquivo')) into ch, js from unnest(r.n) with ordinality q(x, i);
     select string_agg(format('set %I = %s', split_part(x, '=', 1), quote_literal(replace(split_part(x, '=', 2), '"', ''))), ' ') into cfg from unnest(r.c) x;
@@ -182,7 +183,8 @@ declare u pneus.usuarios := pneus.sessao(chave);
 begin
   if u.id is null then return jsonb_build_object('erro', 'chave'); end if; if not u.admin or u.trocar then return jsonb_build_object('erro', 'permissao'); end if;
   return jsonb_build_object('itens', (select jsonb_agg(pneus.eu_json(x) || jsonb_build_object('id', x.id, 'ativo', x.ativo, 'ultimo', x.ultimo) order by x.admin desc, x.nome) from pneus.usuarios x),
-    'historico', coalesce((select jsonb_agg(to_jsonb(y) order by y.n desc) from (select * from pneus.acesso_auditoria z order by z.n desc limit 60) y), '[]'));
+    'historico', coalesce((select jsonb_agg(to_jsonb(y) order by y.n desc) from (select * from pneus.acesso_auditoria z order by z.n desc limit 60) y), '[]'),
+    'copia', (select max(z.quando) from pneus.acesso_auditoria z where z.acao = 'concluiu a cópia de segurança'));
 end $$;
 
 create or replace function public.gravar_acesso(chave text, dados jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -222,6 +224,22 @@ begin
   return jsonb_build_object('ok', true, 'id', r.id);
 end $$;
 
+-- ===== cópia de segurança: só o acesso principal baixa, uma tabela por vez. Senhas, PINs e sessões nunca saem =====
+create or replace function public.copia_seguranca(chave text, tabela text default null, pular int default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare u pneus.usuarios := pneus.sessao(chave); fora text[] := '{pneus.chaves,pneus.usuario_sessoes,pneus.entradas,frota.sessoes,frota.operacoes}'; L text[]; r jsonb; n int;
+begin
+  if u.id is null then return jsonb_build_object('erro', 'chave'); end if; if not u.admin or u.trocar then return jsonb_build_object('erro', 'permissao'); end if;
+  L := array(select t.schemaname || '.' || t.tablename from pg_catalog.pg_tables t where t.schemaname in ('pneus', 'frota') and t.schemaname || '.' || t.tablename <> all (fora) order by 1);
+  if tabela is null or tabela = 'fim' then
+    insert into pneus.acesso_auditoria (por, acao, alvo) values (u.nome, case when tabela is null then 'começou uma cópia de segurança' else 'concluiu a cópia de segurança' end, 'todos os módulos');
+    return jsonb_build_object('tabelas', to_jsonb(L), 'agora', clock_timestamp());
+  end if;
+  if tabela <> all (L) then return jsonb_build_object('erro', 'dados'); end if;
+  n := case when tabela ~ '(fotos|anexos)$' then 8 else 5000 end; -- as fotos são grandes: poucas por vez
+  execute format('select jsonb_agg(to_jsonb(x) - ''{senha,pin_resumo,chave_resumo}''::text[]) from (select * from %I.%I order by ctid offset $1 limit $2) x', split_part(tabela, '.', 1), split_part(tabela, '.', 2)) into r using greatest(coalesce(pular, 0), 0), n;
+  return jsonb_build_object('linhas', coalesce(r, '[]'), 'mais', coalesce(jsonb_array_length(r), 0) = n);
+end $$;
+
 -- ===== Manutenção: a mesma sessão, com a função escolhida em Acessos =====
 create or replace function frota.entrar(chave text) returns frota.usuarios_perfis language plpgsql security definer set search_path = '' as $$
 declare u frota.usuarios_perfis; s pneus.usuarios := pneus.sessao(chave); p text;
@@ -239,6 +257,6 @@ revoke all on pneus.usuarios, pneus.usuario_sessoes, pneus.entradas, pneus.acess
 revoke all on all functions in schema pneus from public, anon, authenticated;
 revoke all on all functions in schema frota from public, anon, authenticated;
 revoke all on function public.frota_sessao(text, text, text) from public, anon, authenticated; -- trocar de pessoa agora é sair e entrar
-revoke all on function public.entrar(text, text), public.renovar(text), public.sair(text), public.minha_senha(text, text, text), public.acessos(text), public.gravar_acesso(text, jsonb) from public;
-grant execute on function public.entrar(text, text), public.renovar(text), public.sair(text), public.minha_senha(text, text, text), public.acessos(text), public.gravar_acesso(text, jsonb) to anon, authenticated;
+revoke all on function public.entrar(text, text), public.renovar(text), public.sair(text), public.minha_senha(text, text, text), public.acessos(text), public.gravar_acesso(text, jsonb), public.copia_seguranca(text, text, int) from public;
+grant execute on function public.entrar(text, text), public.renovar(text), public.sair(text), public.minha_senha(text, text, text), public.acessos(text), public.gravar_acesso(text, jsonb), public.copia_seguranca(text, text, int) to anon, authenticated;
 notify pgrst, 'reload schema';

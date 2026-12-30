@@ -90,15 +90,29 @@ const ACESSO = (() => {
 
 // ===== tela Acessos =====
 function moduloAcessos({ $, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, aviso, render, vazio, ocupado, Erro }) {
-  let L = null, H = [], erro = 0, indo = 0, F = null; const { MODS, ACOES, FUNCOES, ERR } = ACESSO, LINK = 'https://' + location.host + '/';
-  async function le() { if (indo) return; indo = 1; const r = await ACESSO.chama('acessos', { chave: ACESSO.chave }); indo = 0; erro = !!r.erro; if (!r.erro) { L = r.itens; H = r.historico; } render(); }
+  let L = null, H = [], C = null, erro = 0, indo = 0, F = null, copiando = ''; const { MODS, ACOES, FUNCOES, ERR } = ACESSO, LINK = 'https://' + location.host + '/';
+  async function le() { if (indo) return; indo = 1; const r = await ACESSO.chama('acessos', { chave: ACESSO.chave }); indo = 0; erro = !!r.erro; if (!r.erro) { L = r.itens; H = r.historico; C = r.copia; } render(); }
   const quando = t => t ? new Date(t).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
   const resumo = u => u.admin ? 'Todas as autorizações' : [...Object.entries(MODS).filter(([k]) => u.perms[k]).map(([k, [n]]) => n), ...u.perms.manutencao ? ['Manutenção'] : []].join(', ') || 'Nenhum módulo liberado';
+  // cópia de segurança: o banco entrega uma tabela por vez e o arquivo é montado aqui, no computador de quem baixou
+  const cartaoCopia = () => { const d = C ? Math.floor((Date.now() - new Date(C)) / 864e5) : null, velha = d == null || d >= 7; return `<section class="card" id="ac-cop"><header><h2>Cópia de segurança</h2><p>Baixa todos os dados do sistema em um arquivo, sem as senhas. Faça uma por semana.</p></header><div class="row sp"><p>${tag(velha ? 1 : 0, d == null ? 'Nenhuma cópia feita ainda' : `Última cópia em ${quando(C)}`)}</p>${btn('acCopiaBanco', 'download', copiando || 'Baixar cópia', velha ? '' : 'ton')}</div><p class="mut sm">O arquivo tem dados pessoais da equipe. Guarde em lugar seguro, fora deste computador, e não envie por mensagem.</p></section>`; };
+  async function copiar() {
+    if (copiando) return; const passo = t => { copiando = t; const b = document.querySelector('[data-a=acCopiaBanco]'); if (b) { b.disabled = !!t; b.lastChild.textContent = t || 'Baixar cópia'; } }, pede = async d => { for (let i = 0; ; i++) { const r = await ACESSO.chama('copia_seguranca', { chave: ACESSO.chave, ...d }); if (!r.erro) return r; if (i > 1 || ['chave', 'permissao', 'dados'].includes(r.erro)) throw r; await new Promise(f => setTimeout(f, 1500)); } };
+    try {
+      passo('Preparando…'); const { tabelas, agora } = await pede({}), partes = [`{"sistema":"Santiago","feita_em":${JSON.stringify(agora)},"tabelas":{`]; let n = 0;
+      for (const t of tabelas) { passo(`Copiando ${++n} de ${tabelas.length}`); const T = []; for (let pular = 0; ;) { const r = await pede({ tabela: t, pular }); T.push(...r.linhas); if (!r.mais) break; pular = T.length; } partes.push(`${n > 1 ? ',' : ''}\n${JSON.stringify(t)}:${JSON.stringify(T)}`); }
+      partes.push('}}'); let b = new Blob(partes, { type: 'application/json' }), nome = `santiago-copia-${new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' })}.json`;
+      if (self.CompressionStream) { b = await new Response(b.stream().pipeThrough(new CompressionStream('gzip'))).blob(); nome += '.gz'; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nome; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      await pede({ tabela: 'fim' }); passo(''); aviso('Cópia baixada. Guarde o arquivo em lugar seguro.'); await le();
+    } catch { passo(''); aviso('A cópia não terminou. Confira o sinal e tente de novo.'); }
+  }
   function tela() {
     if (!L && !erro && !indo) setTimeout(le); const cab = `<div class="band hero"><div class="topo"><div><h1>Acessos</h1><p class="mut" style="margin-top:6px">Quem entra no sistema e o que cada pessoa pode fazer. Só você vê esta tela.</p></div><div class="row">${btn('acNovo', 'person_add', 'Novo usuário', 'yel gr1')}</div></div></div>`;
     if (!L) return cab + `<div class="band">${erro ? vazio('cloud_off', 'Não foi possível abrir', 'Confira o sinal e tente de novo.', btn('acLe', 'refresh', 'Tentar de novo')) : '<p class="mut">Carregando…</p>'}</div>`;
     return cab + `<div class="band pnl"><div class="eqs">${L.map(u => `<${u.admin ? 'div' : 'button type="button" data-a="acEdita" data-id="' + esc(u.id) + '"'} class="eqc"><span class="bis">${ic(u.admin ? 'shield_person' : 'person', 1)}</span><div class="acu"><h3>${esc(u.nome)}</h3><p class="mut sm">${esc(u.email)}</p><p class="sm">${esc(resumo(u))}</p><p class="mut sm">${u.ultimo ? `Último acesso em ${quando(u.ultimo)}` : 'Ainda não entrou'}</p>${u.admin ? tag(0, 'Acesso principal') : !u.ativo ? tag(2, 'Bloqueado') : u.trocar ? tag(1, 'Senha provisória') : tag(0, 'Ativo')}</div></${u.admin ? 'div' : 'button'}>`).join('')}</div>${L.length < 2 ? '<p class="mut">Só você tem acesso. Crie um usuário para cada pessoa que lança informações.</p>' : ''}
-      ${H.length ? `<section class="card"><header><h2>Últimas mudanças</h2><p>O que foi alterado nos acessos</p></header><ul class="lt pc">${H.slice(0, 15).map(h => `<li><span><b>${esc(h.por)}</b> ${esc(h.acao)}${h.acao.startsWith('trocou') ? '' : `: ${esc(h.alvo)}`}</span><span class="mut sm">${quando(h.quando)}</span></li>`).join('')}</ul></section>` : ''}</div>`;
+      ${cartaoCopia()}
+      ${H.length ? `<section class="card"><header><h2>Últimas mudanças</h2><p>O que foi alterado nos acessos</p></header><ul class="lt pc">${H.slice(0, 15).map(h => `<li><span><b>${esc(h.por)}</b> ${esc(h.acao)}${/^trocou|cópia/.test(h.acao) ? '' : `: ${esc(h.alvo)}`}</span><span class="mut sm">${quando(h.quando)}</span></li>`).join('')}</ul></section>` : ''}</div>`;
   }
   const sorteia = () => { const A = 'abcdefghjkmnpqrstuvwxyz23456789', r = crypto.getRandomValues(new Uint32Array(10)); return [...r].map((x, i) => (i === 5 ? '-' : '') + A[x % A.length]).join(''); };
   const TUDO = Object.keys(ACOES), PRONTOS = { nada: ['Limpar', () => ({})], ver: ['Só visualizar tudo', () => Object.fromEntries(Object.keys(MODS).map(k => [k, ['ver', 'gestao']]))], lanca: ['Lançar no dia a dia', () => Object.fromEntries(Object.keys(MODS).map(k => [k, ['borracharia', 'lavagens', 'equipamentos', 'diaria', 'operacional'].includes(k) ? ['ver', 'criar'] : ['ver']]))], tudo: ['Tudo, menos cadastrar pessoas', () => ({ ...Object.fromEntries(Object.keys(MODS).map(k => [k, TUDO])), manutencao: 'Gestor / Engenheiro de Frota' })] };
@@ -122,7 +136,7 @@ function moduloAcessos({ $, dlg, esc, ic, btn, tag, inp, val, abrir, fechar, avi
     acConta: () => { const e = ACESSO.eu; return e && { tit: e.nome, corpo: `<p class="mut">${esc(e.email)}${e.admin ? ', acesso principal' : ''}</p><div class="ops"><button type="button" data-a="acSenha">${ic('password')}<b>Trocar minha senha</b><span>Vale para todos os aparelhos</span></button>${e.admin ? `<button type="button" data-a="ir" data-r="acessos">${ic('manage_accounts')}<b>Acessos</b><span>Usuários e autorizações</span></button>` : ''}<button type="button" data-a="acSai">${ic('logout')}<b>Sair</b><span>Neste aparelho</span></button></div>` }; },
   };
   const acoes = {
-    acNovo: () => abrir('acUser'), acEdita: d => abrir('acUser', { id: d.id }), acExc: d => abrir('acExc', { id: d.id }), acLe: () => { erro = 0; le(); }, acPronto: d => marca(PRONTOS[d.k][1]()), acConta: () => abrir('acConta'), acSenha: () => abrir('acSenha'), acSai: () => ACESSO.sair(),
+    acNovo: () => abrir('acUser'), acEdita: d => abrir('acUser', { id: d.id }), acExc: d => abrir('acExc', { id: d.id }), acLe: () => { erro = 0; le(); }, acCopiaBanco: () => copiar(), acPronto: d => marca(PRONTOS[d.k][1]()), acConta: () => abrir('acConta'), acSenha: () => abrir('acSenha'), acSai: () => ACESSO.sair(),
     acCopia: async () => { const t = `Sistema Santiago\n${LINK}\nE-mail: ${F.email}\nSenha provisória: ${F.senha}\nAo entrar, crie a sua senha.`; try { await navigator.clipboard.writeText(t); aviso('Mensagem copiada.'); } catch { aviso('Este navegador não copiou. Selecione e copie os dados acima.'); } },
   };
   return { tela, formularios, acoes };

@@ -109,8 +109,10 @@ if (!self.claude?.use && self.BANCO?.url) {
     const falta = await ACESSO.iniciar(); if (falta) return { semAcesso: falta };
     for (;;) try { await puxar(); break; } catch (e) { if (e.code === 'sem_acesso') { ACESSO.limpa(); return { semAcesso: 'entrar' }; } self.dispatchEvent(new Event('banco-lento')); await new Promise(r => setTimeout(r, 4000)); }
     await Promise.all([lPuxa(), ePuxa(), escala.puxa(), escalaOp.puxa(), kPuxa()]); if (ve('estoque')) kLiga();
-    const ciclo = () => { if (!document.hidden) { puxar().catch(e => { if (e.code === 'sem_acesso' && !document.querySelector('dialog[open]')) { if (e.r?.erro === 'chave') ACESSO.limpa(); location.reload(); } }); lPuxa(); ePuxa(); escala.puxa(); escalaOp.puxa(); kPuxa(); if (/operacional/.test(location.hash)) oPuxa(!oDesde); } };
-    setInterval(ciclo, 12000); document.addEventListener('visibilitychange', ciclo);
+    // a tela aberta busca novidades a cada 12 segundos; os outros módulos, a cada minuto e quando a página volta a ser vista
+    const PUXA = [[/lavagens|^v-/, lPuxa], [/equipamentos|venc|^v-/, ePuxa], [/^escala/, escala.puxa], [/^(oper|diaria|dia|freq)$/, escalaOp.puxa], [/estoque|venc|^v-/, kPuxa]]; let volta = 1;
+    const ciclo = e => { if (!document.hidden) { puxar().catch(e => { if (e.code === 'sem_acesso' && !document.querySelector('dialog[open]')) { if (e.r?.erro === 'chave') ACESSO.limpa(); location.reload(); } }); const tudo = volta++ % 5 === 0 || e, r = location.hash.slice(1); for (const [em, f] of PUXA) if (tudo || em.test(r)) f(); if (/operacional/.test(r)) oPuxa(!oDesde); } };
+    setInterval(() => ciclo(), 12000); document.addEventListener('visibilitychange', ciclo);
     return db;
   }
   let aberto;
