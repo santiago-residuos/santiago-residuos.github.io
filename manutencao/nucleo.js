@@ -43,11 +43,13 @@ acharChave();
 const BK = () => (demo && self.BANCO_DEMO) || self.BANCO;
 class SemRede extends Error {}
 async function rpc(f, corpo, ch = CH, tempo = 20000) {
+  if (f === 'frota_ver' && corpo.o_que === 'anexo' && !demo) { const x = await ACESSO.arquivo(f, { chave: ch, ...corpo }); if (x.erro === 'rede') throw new SemRede('Sem conexão com o banco.'); if (x.erro === 'sem_arquivo') throw new Erro('Esta foto não foi encontrada.'); return x; }
   const b = BK(), c = new AbortController(), t = setTimeout(() => c.abort(), tempo); let r;
   try { r = await fetch(`${b.url.replace(/\/$/, '')}/rest/v1/rpc/${f}`, { method: 'POST', signal: c.signal, headers: { 'Content-Type': 'application/json', apikey: b.chavePublica }, body: JSON.stringify({ chave: ch, ...corpo }) }); if (r.status >= 500 || r.status === 429) throw 0; }
   catch { throw new SemRede('Sem conexão com o banco.'); } finally { clearTimeout(t); }
   if (!r.ok) throw new Erro('O banco recusou o pedido. Atualize a tela e tente de novo.');
-  return r.json();
+  r = await r.json(); if (f === 'frota_fazer' && !demo && !r.erro && !r.pin && JSON.stringify(corpo).includes('data:image')) ACESSO.guarda();
+  return r;
 }
 class Erro extends Error {}
 

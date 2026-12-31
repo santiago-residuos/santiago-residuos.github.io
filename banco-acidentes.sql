@@ -131,7 +131,7 @@ begin
     if p <> 'gestor' and a.criado_por is distinct from pneus.quem() then return jsonb_build_object('erro', 'permissao'); end if;
     insert into pneus.acid_auditoria (acidente, acao, por) values (a.id, 'abriu ' || x.tipo, quem);
   end if;
-  return jsonb_build_object('nome', x.nome, 'mime', x.mime, 'arquivo', translate(encode(x.arquivo, 'base64'), E'\n', ''));
+  return jsonb_build_object('nome', x.nome, 'mime', x.mime, 'arquivo', translate(encode(x.arquivo, 'base64'), E'\n', ''), 'caminho', x.caminho);
 end $$;
 
 create or replace function public.auditoria_acidente(chave text, id text) returns jsonb language plpgsql stable security definer set search_path = '' as $$

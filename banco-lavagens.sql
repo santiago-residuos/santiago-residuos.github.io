@@ -198,7 +198,7 @@ declare p text := pneus.papel_de(chave);
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   return jsonb_build_object(
-    'fotos', coalesce((select jsonb_object_agg(f.etapa, jsonb_build_object('img', 'data:image/jpeg;base64,' || translate(encode(f.imagem, 'base64'), E'\n', ''), 'em', f.enviada_em, 'por', f.enviada_por, 'origem', f.origem)) from pneus.lavagem_fotos f where f.lavagem = id and f.ativa), '{}'::jsonb),
+    'fotos', coalesce((select jsonb_object_agg(f.etapa, jsonb_build_object('img', 'data:image/jpeg;base64,' || translate(encode(f.imagem, 'base64'), E'\n', ''), 'caminho', f.caminho, 'apagada', f.apagada_em, 'em', f.enviada_em, 'por', f.enviada_por, 'origem', f.origem)) from pneus.lavagem_fotos f where f.lavagem = id and f.ativa), '{}'::jsonb),
     'auditoria', case when p = 'gestor' then coalesce((select jsonb_agg(jsonb_build_object('acao', x.acao, 'antes', x.antes, 'depois', x.depois, 'por', x.por, 'papel', x.papel, 'quando', x.quando) order by x.n) from pneus.lavagem_auditoria x where x.lavagem = id), '[]'::jsonb) end);
 end $$;
 

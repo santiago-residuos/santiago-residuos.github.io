@@ -9,6 +9,9 @@ if (!self.claude?.use && self.BANCO?.url) {
     if (r.erro) throw Object.assign(falha({ chave: 'sem_acesso', trocar: 'sem_acesso', descarte: 'descarte' }[r.erro] || 'invalid_argument'), { r });
     return r;
   }
+  // o que tem foto ou documento junto passa pela função de servidor
+  async function abre(f, corpo) { const r = await ACESSO.arquivo(f, { chave: ACESSO.chave, ...corpo }); if (r.erro) throw Object.assign(falha(r.erro === 'rede' ? 'unavailable' : ['chave', 'trocar'].includes(r.erro) ? 'sem_acesso' : 'invalid_argument'), { r }); return r; }
+  const sobe = async (f, corpo) => { const r = await rpc(f, corpo); ACESSO.guarda(); return r; };
   const ve = m => ACESSO.pode(m, 'ver');
   const D = { veiculos: new Map(), pneus: new Map(), config: new Map() }, ouv = []; let desde = null, papel = '', pend = 0;
   const foto = (id, d) => ({ id, exists: d != null, data: () => d, metadata: { fromCache: false } });
@@ -27,8 +30,8 @@ if (!self.claude?.use && self.BANCO?.url) {
   const lavagens = {
     ouvir: f => { lOuve = f; f(lavs); }, puxar: () => Promise.all([puxar(), lPuxa()]).catch(() => {}), get erro() { return lErro; },
     gravar: async (id, acao, dados, usuario) => { const { item } = await rpc('gravar_lavagem', { id, acao, dados, usuario }); lPoe(item); return item; },
-    foto: async (lavagem, etapa, imagem, origem, usuario) => { const { item } = await rpc('foto_lavagem', { lavagem, etapa, imagem, origem, usuario }); lPoe(item); return item; },
-    ver: id => rpc('ver_lavagem', { id }),
+    foto: async (lavagem, etapa, imagem, origem, usuario) => { const { item } = await sobe('foto_lavagem', { lavagem, etapa, imagem, origem, usuario }); lPoe(item); return item; },
+    ver: id => abre('ver_lavagem', { id }),
   };
   // equipamentos de medição: mesmo esquema das lavagens
   const eqs = { q: new Map(), ev: new Map() }; let eDesde = null, eOuve = null, eErro = 0;
@@ -40,8 +43,8 @@ if (!self.claude?.use && self.BANCO?.url) {
     gravar: async (id, dados, usuario) => { const { item } = await rpc('gravar_equipamento', { id, dados, usuario }); ePoe(eqs.q, item); return item; },
     registrar: (id, equipamento, evento, data, dados, usuario) => eEv('registrar_equipamento', { id, equipamento, evento, data, dados, usuario }),
     anular: (id, motivo, usuario) => eEv('anular_equipamento', { id, motivo, usuario }),
-    anexar: (evento, nome, arquivo, usuario) => eEv('anexar_equipamento', { evento, nome, arquivo, usuario }),
-    anexo: n => rpc('ver_anexo_equipamento', { n }), auditoria: id => rpc('auditoria_equipamento', { id }),
+    anexar: async (evento, nome, arquivo, usuario) => { const x = await eEv('anexar_equipamento', { evento, nome, arquivo, usuario }); ACESSO.guarda(); return x; },
+    anexo: n => abre('ver_anexo_equipamento', { n }), auditoria: id => rpc('auditoria_equipamento', { id }),
   };
   // escalas de trabalho: Manutenção e Lavador (manut) e coleta (op), com as mesmas funções no banco
   function fazEscala(area) {
@@ -99,8 +102,8 @@ if (!self.claude?.use && self.BANCO?.url) {
   const aFaz = async (f, c) => { const { item } = await rpc(f, c); aPoe(item); return item; }, eu = () => ACESSO.eu?.nome || 'Usuário';
   const acid = {
     ouvir: f => { aOuve = f; f(); }, itens: aM, get erro() { return aErro; }, get pronto() { return !!aDesde; }, get motoristas() { return aMot; },
-    gravar: (id, acao, dados, usuario) => aFaz('gravar_acidente', { id, acao, dados, usuario }), anexar: (id, tipo, nome, arquivo) => aFaz('anexar_acidente', { id, tipo, nome, arquivo, usuario: eu() }),
-    tirar: n => aFaz('tirar_anexo_acidente', { n, usuario: eu() }), ver: n => rpc('ver_anexo_acidente', { n, usuario: eu() }), auditoria: async id => (await rpc('auditoria_acidente', { id })).itens,
+    gravar: (id, acao, dados, usuario) => aFaz('gravar_acidente', { id, acao, dados, usuario }), anexar: async (id, tipo, nome, arquivo) => { const x = await aFaz('anexar_acidente', { id, tipo, nome, arquivo, usuario: eu() }); ACESSO.guarda(); return x; },
+    tirar: async n => { const x = await aFaz('tirar_anexo_acidente', { n, usuario: eu() }); ACESSO.guarda(500); return x; }, ver: n => abre('ver_anexo_acidente', { n, usuario: eu() }), auditoria: async id => (await rpc('auditoria_acidente', { id })).itens,
   };
   // escala diária da coleta: lida por data, só quando a tela está aberta
   const diaria = { ler: data => rpc('ler_diaria', { data }), gravar: async (data, turno, versao, dados, usuario) => (await rpc('gravar_diaria', { data, turno, versao, dados, usuario })).item, historico: async (data, turno) => (await rpc('historico_diaria', { data, turno })).itens };
@@ -110,8 +113,8 @@ if (!self.claude?.use && self.BANCO?.url) {
   const ouvir = (c, id, f) => { const o = { c, id, f }; ouv.push(o); setTimeout(() => f(id ? foto(id, D[c].get(id)) : { docs: [...D[c]].map(([i, d]) => foto(i, d)), metadata: { fromCache: false } })); return () => ouv.splice(ouv.indexOf(o), 1); };
   const db = {
     get papel() { return papel; }, lavagens, equip, escala, escalaOp, estoque, operac, diaria, dia, acid,
-    guardarFoto: (id, pneu, imagem) => rpc('guardar_foto', { id, pneu, imagem }),
-    verFoto: async id => (await rpc('ver_foto', { id })).imagem,
+    guardarFoto: (id, pneu, imagem) => sobe('guardar_foto', { id, pneu, imagem }),
+    verFoto: async id => (await abre('ver_foto', { id })).imagem,
     doc: p => { const [c, id] = p.split('/'); return { set: d => por(c, id, d), delete: () => por(c, id, null), onSnapshot: f => ouvir(c, id, f) }; },
     collection: c => ({ onSnapshot: f => ouvir(c, null, f) }),
   };
@@ -122,7 +125,7 @@ if (!self.claude?.use && self.BANCO?.url) {
     // a tela aberta busca novidades a cada 12 segundos; os outros módulos, a cada minuto e quando a página volta a ser vista
     const PUXA = [[/lavagens|^v-/, lPuxa], [/equipamentos|venc|^v-/, ePuxa], [/^escala/, escala.puxa], [/^(oper|diaria|dia|freq)$/, escalaOp.puxa], [/estoque|venc|^v-/, kPuxa], [/acidentes/, aPuxa]]; let volta = 1;
     const ciclo = e => { if (!document.hidden) { puxar().catch(e => { if (e.code === 'sem_acesso' && !document.querySelector('dialog[open]')) { if (e.r?.erro === 'chave') ACESSO.limpa(); location.reload(); } }); const tudo = volta++ % 5 === 0 || e, r = location.hash.slice(1); for (const [em, f] of PUXA) if (tudo || em.test(r)) f(); if (/operacional/.test(r)) oPuxa(!oDesde); } };
-    setInterval(() => ciclo(), 12000); document.addEventListener('visibilitychange', ciclo);
+    ACESSO.guardaDia(); setInterval(() => ciclo(), 12000); document.addEventListener('visibilitychange', ciclo);
     return db;
   }
   let aberto;

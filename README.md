@@ -18,14 +18,14 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
 - `planilha.js`: importação e exportação de planilhas
 - `app.js`: telas e gravação
-- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-dia.sql`, `banco-vencimentos.sql`, `banco-acidentes.sql`: banco de dados próprio
+- `nuvem.js`, `config.js`, `banco.sql`, `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-dia.sql`, `banco-vencimentos.sql`, `banco-acidentes.sql`, `banco-arquivos.sql`: banco de dados próprio
 - `acesso.js`, `banco-acessos.sql`: entrada por e-mail e senha, autorizações por pessoa e tela Acessos
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-acessos.sql`, `banco-dia.sql`, `banco-vencimentos.sql`, `banco-acidentes.sql` e, por último, `banco-acessos.sql` outra vez, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-acessos.sql`, `banco-dia.sql`, `banco-vencimentos.sql`, `banco-acidentes.sql`, `banco-arquivos.sql` e, por último, `banco-acessos.sql` outra vez, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
 4. Crie o acesso principal com uma linha em `pneus.usuarios` (`admin = true`, senha só como hash bcrypt) e a linha `'u-' || id` com perfil Administrador em `frota.usuarios_perfis`. Não guarde esse comando no repositório.
@@ -49,9 +49,13 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - **Estoque:** ver a seção abaixo.
 - As versões anteriores de cada registro ficam em `pneus.historico`.
 
+### Fotos e documentos
+
+Os arquivos entram pelo banco e depois saem dele: a função de servidor `arquivos` (`funcoes/arquivos/index.ts`, publicada no Supabase com `verify_jwt` desligado) copia cada um para o depósito fechado `arquivos` do Storage, lê de volta para conferir e só então libera o espaço (`banco-arquivos.sql`). Para abrir, ela chama a mesma função SQL de sempre com a sessão da pessoa, então as permissões e o histórico não mudam. Se a função parar, os arquivos novos esperam no banco e nada se perde. Fotos de lavagem são apagadas 12 meses depois da lavagem; os outros arquivos não têm prazo. Em Acessos aparece o espaço usado.
+
 ### Cópia de segurança
 
-O plano gratuito do Supabase não guarda cópias. Em Acessos, o acesso principal baixa todos os dados em um arquivo (`copia_seguranca`), sem senhas, PINs nem sessões. `banco-restaurar.sql` carrega o arquivo em um banco novo; as instruções estão no início dele. O arquivo tem dados pessoais e nunca deve entrar neste repositório.
+O plano gratuito do Supabase não guarda cópias. Em Acessos, o acesso principal baixa todos os dados em um arquivo (`copia_seguranca`), com fotos e documentos e sem senhas, PINs nem sessões. `banco-restaurar.sql` carrega o arquivo em um banco novo; as instruções estão no início dele. O arquivo tem dados pessoais e nunca deve entrar neste repositório.
 
 ### Estoque
 

@@ -111,7 +111,7 @@ declare p text := pneus.papel_de(chave);
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
   if p <> 'gestor' then return jsonb_build_object('erro', 'permissao'); end if;
-  return jsonb_build_object('imagem', (select f.imagem from pneus.fotos f where f.id = id));
+  return coalesce((select jsonb_build_object('imagem', f.imagem, 'caminho', f.caminho) from pneus.fotos f where f.id = id), '{"imagem": null}');
 end $$;
 
 revoke all on all functions in schema pneus from public;

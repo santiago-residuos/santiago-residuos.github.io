@@ -222,7 +222,7 @@ language plpgsql stable security definer set search_path = '' as $$
 declare p text := pneus.papel_de(chave);
 begin
   if p is null then return jsonb_build_object('erro', 'chave'); end if;
-  return coalesce((select jsonb_build_object('nome', a.nome, 'tipo', a.tipo, 'arquivo', translate(encode(a.arquivo, 'base64'), E'\n', '')) from pneus.equip_anexos a where a.n = n), jsonb_build_object('erro', 'dados'));
+  return coalesce((select jsonb_build_object('nome', a.nome, 'tipo', a.tipo, 'arquivo', translate(encode(a.arquivo, 'base64'), E'\n', ''), 'caminho', a.caminho) from pneus.equip_anexos a where a.n = n), jsonb_build_object('erro', 'dados'));
 end $$;
 
 create or replace function public.auditoria_equipamento(chave text, id text) returns jsonb

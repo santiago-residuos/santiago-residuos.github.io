@@ -188,7 +188,7 @@ begin
       'recapagens', coalesce((select jsonb_agg(to_jsonb(s) - tira || jsonb_build_object('numero', l.numero, 'envio', l.data_envio) order by l.data_envio desc) from frota.pneu_recapagens_itens s join frota.pneu_recapagens_lotes l using (id_lote) where s.id_pneu = id), '[]'),
       'sucata', (select jsonb_agg(to_jsonb(s) - tira) from frota.pneu_sucateamentos s where s.id_pneu = id),
       'anexos', coalesce((select jsonb_agg(jsonb_build_object('id', a.id_anexo, 'nome', a.nome, 'tipo', a.tipo, 'em', a.criado_em)) from frota.anexos a where a.entidade = 'pneus' and a.id_registro = id), '[]')) into r from frota.pneus x where x.id_pneu = id;
-  elsif o_que = 'anexo' then select jsonb_build_object('imagem', 'data:' || a.tipo || ';base64,' || replace(encode(a.arquivo, 'base64'), E'\n', '')) into r from frota.anexos a where a.id_anexo = id and (u.perfil <> 'Motorista' or a.id_usuario = u.id_usuario);
+  elsif o_que = 'anexo' then select jsonb_build_object('imagem', 'data:' || a.tipo || ';base64,' || replace(encode(a.arquivo, 'base64'), E'\n', ''), 'caminho', a.caminho, 'tipo', a.tipo) into r from frota.anexos a where a.id_anexo = id and (u.perfil <> 'Motorista' or a.id_usuario = u.id_usuario);
   elsif o_que = 'auditoria' then
     perform frota.exige(array['Gestor / Engenheiro de Frota', 'PCM'], 'ver a auditoria');
     select jsonb_build_object('linhas', coalesce(jsonb_agg(to_jsonb(x)), '[]')) into r from (select * from frota.audit_log a where (antes is null or a.id < antes) and (coalesce(id, '') = '' or a.id_registro = id or a.entidade ilike '%' || id || '%' or a.usuario ilike '%' || id || '%' or a.valor_novo::text ilike '%' || id || '%') order by a.id desc limit 60) x;

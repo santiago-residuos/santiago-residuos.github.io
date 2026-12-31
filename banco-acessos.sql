@@ -190,7 +190,7 @@ begin
   if u.id is null then return jsonb_build_object('erro', 'chave'); end if; if not u.admin or u.trocar then return jsonb_build_object('erro', 'permissao'); end if;
   return jsonb_build_object('itens', (select jsonb_agg(pneus.eu_json(x) || jsonb_build_object('id', x.id, 'ativo', x.ativo, 'ultimo', x.ultimo) order by x.admin desc, x.nome) from pneus.usuarios x),
     'historico', coalesce((select jsonb_agg(to_jsonb(y) order by y.n desc) from (select * from pneus.acesso_auditoria z order by z.n desc limit 60) y), '[]'),
-    'copia', (select max(z.quando) from pneus.acesso_auditoria z where z.acao = 'concluiu a cópia de segurança'));
+    'copia', (select max(z.quando) from pneus.acesso_auditoria z where z.acao = 'concluiu a cópia de segurança'), 'espaco', pneus.espaco());
 end $$;
 
 create or replace function public.gravar_acesso(chave text, dados jsonb) returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -232,7 +232,7 @@ end $$;
 
 -- ===== cópia de segurança: só o acesso principal baixa, uma tabela por vez. Senhas, PINs e sessões nunca saem =====
 create or replace function public.copia_seguranca(chave text, tabela text default null, pular int default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare u pneus.usuarios := pneus.sessao(chave); fora text[] := '{pneus.chaves,pneus.usuario_sessoes,pneus.entradas,frota.sessoes,frota.operacoes}'; L text[]; r jsonb; n int;
+declare u pneus.usuarios := pneus.sessao(chave); fora text[] := '{pneus.chaves,pneus.usuario_sessoes,pneus.entradas,pneus.arq_apagar,frota.sessoes,frota.operacoes}'; L text[]; r jsonb; n int;
 begin
   if u.id is null then return jsonb_build_object('erro', 'chave'); end if; if not u.admin or u.trocar then return jsonb_build_object('erro', 'permissao'); end if;
   L := array(select t.schemaname || '.' || t.tablename from pg_catalog.pg_tables t where t.schemaname in ('pneus', 'frota') and t.schemaname || '.' || t.tablename <> all (fora) order by 1);
@@ -241,8 +241,8 @@ begin
     return jsonb_build_object('tabelas', to_jsonb(L), 'agora', clock_timestamp());
   end if;
   if tabela <> all (L) then return jsonb_build_object('erro', 'dados'); end if;
-  n := case when tabela ~ '(fotos|anexos)$' then 8 else 5000 end; -- as fotos são grandes: poucas por vez
-  execute format('select jsonb_agg(to_jsonb(x) - ''{senha,pin_resumo,chave_resumo}''::text[]) from (select * from %I.%I order by ctid offset $1 limit $2) x', split_part(tabela, '.', 1), split_part(tabela, '.', 2)) into r using greatest(coalesce(pular, 0), 0), n;
+  n := case when tabela = 'pneus.lavagem_fotos' then 8 when tabela ~ '(fotos|anexos)$' then 3 else 5000 end; -- as fotos são grandes: poucas por vez, e em ordem fixa, porque podem mudar de lugar durante a cópia
+  execute format('select jsonb_agg(to_jsonb(x) - ''{senha,pin_resumo,chave_resumo}''::text[]) from (select * from %I.%I order by %s offset $1 limit $2) x', split_part(tabela, '.', 1), split_part(tabela, '.', 2), case when n < 5000 then '1' else 'ctid' end) into r using greatest(coalesce(pular, 0), 0), n;
   return jsonb_build_object('linhas', coalesce(r, '[]'), 'mais', coalesce(jsonb_array_length(r), 0) = n);
 end $$;
 
