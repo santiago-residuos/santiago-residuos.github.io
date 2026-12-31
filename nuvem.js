@@ -104,6 +104,7 @@ if (!self.claude?.use && self.BANCO?.url) {
     ouvir: f => { aOuve = f; f(); }, itens: aM, get erro() { return aErro; }, get pronto() { return !!aDesde; }, get motoristas() { return aMot; },
     gravar: (id, acao, dados, usuario) => aFaz('gravar_acidente', { id, acao, dados, usuario }), anexar: async (id, tipo, nome, arquivo) => { const x = await aFaz('anexar_acidente', { id, tipo, nome, arquivo, usuario: eu() }); ACESSO.guarda(); return x; },
     tirar: async n => { const x = await aFaz('tirar_anexo_acidente', { n, usuario: eu() }); ACESSO.guarda(500); return x; }, ver: n => abre('ver_anexo_acidente', { n, usuario: eu() }), auditoria: async id => (await rpc('auditoria_acidente', { id })).itens,
+    lerFicha: id => rpc('ler_ficha_acidente', { id }), conferir: (id, ficha, confirma) => aFaz('conferir_acidente', { id, ficha, confirma, usuario: eu() }),
   };
   // escala diária da coleta: lida por data, só quando a tela está aberta
   const diaria = { ler: data => rpc('ler_diaria', { data }), gravar: async (data, turno, versao, dados, usuario) => (await rpc('gravar_diaria', { data, turno, versao, dados, usuario })).item, historico: async (data, turno) => (await rpc('historico_diaria', { data, turno })).itens };

@@ -102,7 +102,7 @@ begin
   elsif f in ('importar_fichas', 'auditoria_ficha') then m := 'operacional'; q := '{gestao}';
   elsif f in ('ler_acidentes', 'ver_anexo_acidente') then m := 'acidentes'; q := '{ver}';
   elsif f = 'auditoria_acidente' then m := 'acidentes'; q := '{gestao}';
-  elsif f in ('gravar_acidente', 'tirar_anexo_acidente') then -- quem registrou completa o próprio registro enquanto está aberto
+  elsif f in ('gravar_acidente', 'tirar_anexo_acidente', 'ler_ficha_acidente', 'conferir_acidente') then -- quem registrou completa o próprio registro enquanto está aberto
     m := 'acidentes'; select l.criado_por into x from pneus.acidentes l where l.id = coalesce(a->>'id', (select y.acidente from pneus.acid_anexos y where y.n = (a->>'n')::bigint));
     q := case when a->>'acao' = 'excluir' then '{excluir}' when a->>'acao' in ('encerrar', 'reabrir') then '{editar}' when x is null then '{criar}' when x = u.nome then '{criar,editar}' else '{editar}' end;
   elsif f = 'anexar_acidente' then m := 'acidentes'; q := '{criar,editar}';

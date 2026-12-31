@@ -34,7 +34,7 @@ const ACESSO = (() => {
   regra('borracharia', 'editar', 'novoV editV novoT novoTem editT importar impOk lote centros lotePn jogo retirar descartar receber conserto montar montarT enviar voltar manutT voltarM mover'); regra('borracharia', 'excluir', 'delV delT');
   regra('lavagens', 'criar', 'lvNova lvAbre lvSalva'); regra('lavagens', 'criar excluir', 'lvDesc'); regra('lavagens', 'editar', 'lvCorr'); regra('lavagens', 'excluir', 'lvExc');
   regra('equipamentos', 'criar editar', 'eqConf eqOco eqUso'); regra('equipamentos', 'editar', 'eqNovo eqFrota eqEdit eqReg eqMan eqSitu'); regra('equipamentos', 'excluir', 'eqAnula');
-  regra('acidentes', 'criar', 'adNovo'); regra('acidentes', 'criar editar', 'adEdit adTira'); regra('acidentes', 'editar', 'adEnc adReab'); regra('acidentes', 'excluir', 'adExc'); regra('acidentes', 'gestao', 'adXls adHist');
+  regra('acidentes', 'criar', 'adNovo'); regra('acidentes', 'criar editar', 'adEdit adTira adConf adRasc adDoc'); regra('acidentes', 'editar', 'adEnc adReab'); regra('acidentes', 'excluir', 'adExc'); regra('acidentes', 'gestao', 'adXls adHist');
   regra('escala', 'criar', 'esNovo'); regra('escala', 'editar', 'esEdit esSub esSit esDesf'); regra('escala', 'excluir', 'esExc'); regra('escala', 'gestao', 'esHist');
   regra('diaria', 'criar editar', 'diNovaF diPoe diDelF diCopia diSalva diDesc'); regra('diaria', 'gestao', 'diHist');
   regra('frequencia', 'gestao', 'fqXls'); regra('vencimentos', 'editar', 'vcEdita'); regra('vencimentos', 'gestao', 'vcXls');

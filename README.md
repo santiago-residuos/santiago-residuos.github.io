@@ -13,6 +13,7 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `diaria.js`: escala diária da coleta, por data e turno, com PDF no modelo da folha impressa
 - `vencimentos.js`: CNH, cronotacógrafo, CA de EPI, calibração, documentos e revisão preventiva em uma lista, com avisos
 - `acidentes.js`: acidentes de trânsito sem vítima, com documentos, dados do terceiro e fotos
+- `acidente-docs.js`, `modelos/rat.docx`, `modelos/sinistro.docx`: conferência dos dados e geração da RAT e da Comunicação de Sinistro. Os modelos são os da empresa, em branco, com marcas `{{campo}}`; nunca publique um modelo preenchido
 - `dia.js`: painel do dia e frequência do mês, tirada da escala diária e das fichas
 - `escala.js`: escala de trabalho 5x2 (calendário, colaboradores, ajustes, Excel e PDF)
 - `estoque.js`: controle de estoque (painel, catálogo, Kardex, cadastros, auditoria, importação e exportação)
