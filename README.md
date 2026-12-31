@@ -24,9 +24,13 @@ Sistema web para gestão de pneus de frota: cadastro manual ou por planilha, ins
 - `xlsx.full.min.js`: SheetJS 0.20.3 (licença em `LICENSE-sheetjs.txt`)
 - `jspdf.umd.min.js`: jsPDF 4.2.1 (licença em `LICENSE-jspdf.txt`)
 
+## Testes
+
+`bash testes/rodar.sh` monta um banco de ensaio com dados inventados (precisa de PostgreSQL, Node e Playwright) e confere permissões, arquivos, acidentes e todas as telas. `node testes/dados-pessoais.mjs` procura dado pessoal e chave antes de publicar. `CLAUDE.md` e `.claude/` têm as regras, as travas e as rotinas usadas pelo Claude neste projeto.
+
 ## Banco de dados próprio (Supabase)
 
-1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-acessos.sql`, `banco-dia.sql`, `banco-vencimentos.sql`, `banco-acidentes.sql`, `banco-arquivos.sql` e, por último, `banco-acessos.sql` outra vez, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
+1. Crie um projeto no Supabase e execute `banco.sql` e depois `banco-lavagens.sql`, `banco-equipamentos.sql`, `banco-escala.sql`, `banco-estoque.sql`, `banco-escala-diaria.sql`, `banco-frota.sql`, `banco-frota-regras.sql`, `banco-frota-telas.sql`, `banco-frota-gestao.sql`, `banco-operacional.sql`, `banco-acessos.sql`, `banco-dia.sql`, `banco-vencimentos.sql`, `banco-acidentes.sql`, `banco-arquivos.sql` e, por último, `banco-acessos.sql` outra vez, nesta ordem, no SQL Editor. Ele mostra duas chaves uma única vez: `gestor` e `inspetor`.
 2. Preencha `config.js` com o endereço do projeto e a chave pública (publishable ou anon). Nunca use a chave secreta.
 3. Sirva os arquivos em qualquer hospedagem estática.
 4. Crie o acesso principal com uma linha em `pneus.usuarios` (`admin = true`, senha só como hash bcrypt) e a linha `'u-' || id` com perfil Administrador em `frota.usuarios_perfis`. Não guarde esse comando no repositório.
